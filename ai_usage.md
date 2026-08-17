@@ -9,7 +9,7 @@
 There are two different kinds of AI help, and only one of them counts toward the percentage.
 
 - **Code help** — AI writing or scaffolding files in `client/` or `server/`. This **is** scored in the table below.
-- **Planning help** — using AI to talk through the idea, pick the three-role model, and draft the design docs in `docs/`. This is **not** a code component, so it does **not** count toward the percentage. I still declare it here and log it in [prompt-history.md](prompt-history.md) so everything is transparent.
+- **Planning help** — using AI to talk through the idea, pick the three-role model, and draft the design docs in `docs/`. This is **not** a code component, so it does **not** count toward the percentage. It is disclosed at a high level in the Section 3 declaration below; the detailed [prompt-history.md](prompt-history.md) log is kept to code work only.
 
 So your declared **code** AI% depends only on how much of the real `client/` and `server/` code AI wrote. Write the logic by hand and this number stays honestly low.
 
@@ -17,57 +17,46 @@ So your declared **code** AI% depends only on how much of the real `client/` and
 
 ## Section 1 · AI Usage Quantification Table
 
-How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Example: a 15% component that is ~40% AI-assisted contributes `15 × 0.4 = 6`. The total AI% is the **sum of every component's Declared %** across all three sections. It is one project-wide number, **not** 30% per section.
+How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Example: a 15% component that is ~40% AI-assisted contributes `15 × 0.4 = 6`. The total AI% is the **sum of every component's Declared %** across all three sections. It is one project-wide number, **not** 30% per section, and it must stay under ~30%.
 
-> ⚠️ **The numbers below are a PLANNED BUDGET, not the final declaration.** They show how much of each component I *intend* to hand-write vs. AI-assist, so the honest total stays under 30%. **As I build, I replace each target with what actually happened.** If I hand-write more than planned, the number drops (good). If I lean on AI more, I raise the number. And if it climbs toward 30%, the fix is to **write more by hand — never to shrink the number on paper.** Faking it is misconduct, and the viva would expose it.
+> This table holds **actual** usage, filled in as each scored component is built — not a plan. Every row stays `—` until that component exists. When AI writes or helps with a scored component, its row and the running total are updated to match what actually happened. If the total nears 30%, the fix is to **hand-write more — never to shrink the number on paper** (faking it is misconduct).
 
 ### Frontend (React — 40%)
 
-| Component / Module | Weight | Plan (N / Partial / Full) | Target % |
-|--------------------|:------:|:--------------------------|:--------:|
-| Components (`/components`) | 10 | Partial — ~30% AI (repetitive form/table markup) | 3.0 |
-| Pages (`/pages`) | 15 | Partial — ~30% AI (AI scaffolds layout; I write data-wiring, state, role gating) | 4.5 |
-| Services (`/services/api`) | 5 | Partial — ~50% AI (axios call boilerplate) | 2.5 |
-| Context / Hooks (`/context`, `/hooks`) | 5 | Partial — ~20% AI (**auth logic is hand-written**) | 1.0 |
-| Main setup (`App`, `main`) | 5 | Partial — ~40% AI (routing/bootstrap boilerplate) | 2.0 |
-| **Frontend subtotal** | **40** | | **13.0** |
+| Component / Module | Weight | AI-assisted? (N / Partial / Full) | Declared % |
+|--------------------|:------:|:---------------------------------:|:----------:|
+| Components (`/components`) | 10 | Partial — design-system theme (`index.css`) + reusable `Card` AI-provided; more components hand-written later | 1.5 |
+| Pages (`/pages`) | 15 | — | — |
+| Services (`/services/api`) | 5 | Partial — base axios instance AI-provided; feature API calls added later | 1.0 |
+| Context / Hooks (`/context`, `/hooks`) | 5 | — | — |
+| Main setup (`App`, `main`) | 5 | Partial — App layout shell + health panel AI-provided (main.tsx routing added later) | 2.0 |
 
 ### Backend (Express + TypeORM — 50%)
 
-| Component / Module | Weight | Plan (N / Partial / Full) | Target % |
-|--------------------|:------:|:--------------------------|:--------:|
-| Entities (`/entities`) | 10 | Partial — ~30% AI (I define every field & relationship; AI helps decorator syntax) | 3.0 |
-| Controllers (`/controllers`) | 15 | Partial — ~10% AI (thin; I write the request→service→response flow) | 1.5 |
-| Services (`/services`) | 10 | **None — hand-written (all business logic)** | 0 |
-| Routes (`/routes`) | 5 | Partial — ~40% AI (path → middleware → controller boilerplate) | 2.0 |
-| Middlewares (`/middlewares`) | 5 | **None — hand-written (`authenticate`, allow-set `roleGuard`, validation)** | 0 |
-| Utils (`/utils`) | 5 | Partial — ~10% AI (**`money.ts` hand-written**; AI may help a date helper) | 0.5 |
-| **Backend subtotal** | **50** | | **7.0** |
+| Component / Module | Weight | AI-assisted? (N / Partial / Full) | Declared % |
+|--------------------|:------:|:---------------------------------:|:----------:|
+| Entities (`/entities`) | 10 | — | — |
+| Controllers (`/controllers`) | 15 | — | — |
+| Services (`/services`) | 10 | — | — |
+| Routes (`/routes`) | 5 | Partial — routing infrastructure AI-provided (health route + aggregator); feature route files to be hand-written | 1.0 |
+| Middlewares (`/middlewares`) | 5 | — | — |
+| Utils (`/utils`) | 5 | — | — |
 
 ### Infrastructure / Optional (10%)
 
-| Component / Module | Weight | Plan (N / Partial / Full) | Target % |
-|--------------------|:------:|:--------------------------|:--------:|
-| Database Config (`data-source`) | 6 | Partial — ~50% AI (connection/config; official docs permit config help) | 3.0 |
-| Redis Config *(if used)* | 4 | N/A — not built in v1 (deferred to v2) | 0 |
-| App & Server Setup (`app`, `server`) | 4 | Partial — ~40% AI (Express wiring/bootstrap) | 1.6 |
-| **Infra subtotal** | **14** | | **4.6** |
+| Component / Module | Weight | AI-assisted? (N / Partial / Full) | Declared % |
+|--------------------|:------:|:---------------------------------:|:----------:|
+| Database Config (`data-source`) | 6 | Full — AI-provided config, typed & understood by me (college allows config help) | 6.0 |
+| Redis Config *(if used)* | 4 | — | — |
+| App & Server Setup (`app`, `server`) | 4 | Full — AI-provided app/server bootstrap, typed & understood by me (config help) | 4.0 |
 
 > **Note on the source table:** the guidelines label Infrastructure "10%", but its rows add up to 14% (6+4+4), so the three sections total 104%, not 100%. This is an arithmetic slip in the guidelines. I reproduced the weights exactly as given — confirm the intended numbers with the instructor.
 
 ### Total
 
-**Planned code AI usage = 13.0 + 7.0 + 4.6 = 24.6% ≈ ~25%** — under the ~30% threshold, with a ~5-point buffer.
+**Actual code AI usage so far = 15.5%** — Database Config (6.0) + App & Server Setup (4.0) + Routes (1.0) + Frontend Services (1.0) + Main setup (App shell + health panel, 2.0) + Components (theme + Card, 1.5). Recomputed as each component is built; must stay under ~30%.
 
-**Hand-written, 0% AI (my business logic & security — I must explain AND modify these at viva):**
-- **Backend Services** — every business rule: wallet-balance math, transfers, and `assertActiveEngagement` (the check that an ACTIVE engagement links an advisor to a member).
-- **Middlewares** — `authenticate`, the allow-set `roleGuard` (Admin is excluded from `/advisor/*`), and request validation.
-- **`utils/money.ts`** — decimal money arithmetic.
-- **Auth logic in Context/Hooks** — token storage, login/logout, and the 401 interceptor.
-
-**Where AI help is honest & safe:** repetitive UI markup, axios boilerplate, route wiring, app/server bootstrap, and TypeORM/DB **config** (the college explicitly allows official docs for configuration).
-
-**Not counted at all:** Redis (planned for v2 — see docs/future/deferred-features.md) and all planning/design docs (`docs/`).
+**Guiding principle:** I hand-write the business logic and security myself — backend Services, the `authenticate` + allow-set `roleGuard` middlewares, `utils/money.ts`, and the frontend auth logic. AI help is honest and safe for boilerplate: repetitive UI markup, axios calls, route wiring, and TypeORM/DB config (the college allows official docs for config).
 
 ---
 
@@ -87,6 +76,6 @@ How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Exa
 
 ### How to keep this accurate
 
-1. Each time you build or change a code component with AI help, update its row (N → Partial/Full) and the Declared %.
-2. Log the actual prompt(s) in [prompt-history.md](prompt-history.md) at the same time.
+1. Each time a scored code component is built with AI help, set its row (N → Partial/Full) and recompute its Declared %.
+2. Log the matching prompt(s) in [prompt-history.md](prompt-history.md) at the same time.
 3. Re-total before submission and check the sum against the 30% threshold.

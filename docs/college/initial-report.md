@@ -1,11 +1,5 @@
 # Project Confirmation & Initial Report
 
-> **College deliverable.** Submission format: **PDF** · Deadline: **21 July 2026**.
-> Export this file to PDF before submitting. Fill every «placeholder» first.
-> This is a standalone document for evaluation — it does not reference internal or future design notes.
-
----
-
 ## 1. Basic Information
 
 | | |
@@ -19,152 +13,184 @@
 
 ## 2. Problem Statement
 
-Money is now hard to track because it moves through many channels: UPI, debit and credit cards, cash, and bank transfers. At the end of a month most people cannot answer simple questions. Where did the money go? Why was the budget missed? How much was actually saved? Most expense-tracker apps only record transactions and draw charts, then stop. They leave the hard part — reading the numbers and changing habits — to the user. Tracking on its own rarely moves anyone to a better position.
+Money today is hard to manage because it moves through many channels — UPI, debit and credit cards, cash, and bank transfers. At the end of a month, most people cannot answer simple questions: where did the money go, why was the budget missed, how much was actually saved. Even when every transaction is written down, the harder problem remains — understanding what the numbers mean and turning that into better spending habits.
 
-The missing piece is a **trusted person**. Many people would do better with a money coach for accountability. Today that means sending screenshots and spreadsheets over chat, with no safe, permission-controlled way for an advisor to see the numbers and reply. There is no clean place to *find* a good advisor, *connect* with consent, and *work together on real data*.
+What genuinely helps with that is a **trusted person** who can look at the real numbers and keep someone accountable. Doing this today usually means sending screenshots and spreadsheets over chat, with no safe, permission-controlled way for an advisor to see the actual data and respond — and no trustworthy place to find such an advisor.
 
-**Who the users are.** The main users are people who manage their own money — students, working professionals, and freelancers — who want clarity and someone to keep them accountable. In the app this base user is called a **member**. The second user type is the **advisor**: a finance-savvy person who offers paid guidance. An advisor is a member whose application an admin approved. The third is the **admin**, who runs the platform.
+FinPilot's target users are people who manage their own money — students, working professionals, and freelancers — who want both clarity about their finances and someone to keep them on track. FinPilot gives them an accurate personal-finance tracker: a **member** records income, expenses, transfers, budgets, and savings goals, with wallet balances calculated automatically from those transactions. On top of this, it adds a **two-sided advisor marketplace**. A member can apply to become an **advisor** (an **admin** approves the application), publish a profile with services, and be hired by other members. Hiring creates a paid, consent-based **engagement** that gives the advisor **read-only** access to that member's finances; the advisor reviews the data, assigns recommendations the member marks complete, and provides ongoing accountability. Reviews, reporting, and admin moderation keep the marketplace trustworthy.
 
-**Why the app is needed.** FinPilot combines an accurate personal-finance tracker with a **two-sided advisor marketplace**. A member records income, expenses, transfers, budgets, and goals, and gets simple rule-based summaries. A member can also **apply to become an advisor** (an admin must approve), publish a profile with services, and be hired by other members. When a member hires an advisor, a **paid, consent-based engagement** is created. That engagement gives the advisor **read-only** access to the member's finances. The advisor then reviews the data and gives concrete recommendations (action items), which the member marks complete. Reviews, reporting, and admin moderation keep the marketplace trustworthy.
-
-**What gap it fills.** The app moves personal finance from passive record-keeping to guided, accountable action. It gives a structured, permission-controlled way to involve a trusted advisor — something single-user trackers do not offer. This shows real depth in role-based access control (RBAC), relational data modelling, and business logic. *(≈ 330 words)*
+The gap FinPilot addresses is the bridge between tracking money and acting on it — a structured, permission-controlled way to involve a trusted advisor in someone's real financial data. Building it requires genuine depth in role-based access control (RBAC), relational data modelling, and business logic: three roles with strict boundaries, fourteen related entities, and rules such as consent-scoped read-only access and all-or-nothing balance updates.
 
 ---
 
 ## 3. System Overview
 
-**What the system does.** FinPilot is a full-stack web application with two layers. The first is a personal **money tracker** every member uses: accounts (called wallets), income and expenses, transfers, budgets, and savings goals. The second is an **advisor marketplace** where members hire advisors for paid, permission-controlled coaching on that data.
+**What it does.** FinPilot is a full-stack web app with two layers: a personal **money tracker** every member uses (wallets, transactions, budgets, goals) and an **advisor marketplace** where members hire advisors for permission-controlled coaching on that data.
 
 **Major components.**
-- **React frontend** — a role-aware single-page app; each role (member, advisor, admin) has its own dashboard.
-- **Express REST API** — layered as routes → controllers → services → repositories; it enforces all authentication, authorization, and validation.
-- **PostgreSQL via TypeORM** — the database schema is built programmatically from TypeORM entities, so no tables are created by hand.
-- **JWT authentication + RBAC** — stateless login. The token carries the user id and role, but the API always reloads the user row from the database to get the current role and status before allowing an action.
+- **React frontend (Vite + TypeScript)** — a role-aware single-page app; each role has its own dashboard.
+- **Express REST API** — layered routes → controllers → services → repositories; enforces all authentication, authorization, and validation.
+- **PostgreSQL via TypeORM** — the schema is built programmatically from entities; no tables are created by hand.
+- **JWT auth + RBAC** — the token carries the user id and role, but the API reloads the user row on each request so the database is the source of truth for role and status.
 
-**Primary business entity.** The **Transaction**. It is one income, expense, transfer, or balance adjustment owned by a member. It carries an amount, a **title and description (note)**, a category (which may be a member's **custom** category), a wallet (the account it affects), a date, and an optional uploaded **receipt image**.
-
-**Typical interactions.** A member manages wallets and transactions; wallet balances are calculated from the transactions, never typed in. The member sets budgets and goals and can search and filter their history. A member may **apply to become an advisor**; once an admin approves, they gain a public profile and can offer services. A member **discovers** advisors, **hires** one through a chosen service (recorded with a **simulated** — fake — payment), and the advisor **accepts** to start an active engagement. The advisor then opens a **read-only** view of the member's finances (transactions, budgets, goals, and a summary), posts **recommendations** the member marks complete, and — after the engagement — can be **reviewed** by the member. Any user can **report** another. The **admin** approves advisor applications, resolves reports (and can suspend users), and views platform-wide aggregate insights only.
-
-**High-level flow.**
+**Architecture diagram.**
 
 ```
-Register / Login ──> role-specific dashboard
-  Member:  Wallets ─> Transactions ─> Budgets & Goals ─> Summary
-                 └─> Discover Advisor ─> Hire (simulated pay) ─> receive Recommendations ─> Review
-  Advisor: (all member features) + Profile & Services ─> accept Engagement ─> read-only client view ─> advise
-  Admin:   (all member features) + Advisor approvals ─> Reports/moderation ─> Platform insights
+React SPA (Vite + TypeScript)   <- browser
+   |  HTTPS / JSON
+   v
+Express REST API
+   routes -> controllers -> services -> repositories
+   (JWT auth . RBAC . validation)
+   |  TypeORM
+   v
+PostgreSQL   (schema built from entities)
 ```
 
-**Architecture (layered):** React → Express REST API → Business Services → TypeORM → PostgreSQL.
+**Primary business entity.** The **Transaction** — a single entry in a member's money records. Each transaction is an income, expense, transfer, or balance adjustment, and it stores an amount, a title, a short description, a category, the wallet it affects, the date it happened, and an optional receipt image.
+
+**Interactions in the system.** Members act only on their **own** data; an advisor acts on a client's data only through an **active engagement** (read-only); an admin acts on **platform** items (applications, reports) but never on a member's private finances. The main flow per role:
+
+- **Member:** register / log in → create and manage wallets, transactions, budgets, and goals → discover advisors → hire one (simulated payment) → receive recommendations and mark them complete → review the advisor.
+- **Advisor:** everything a member can do, plus → set up a profile and services → accept / reject / end engagement requests → view a hired member's finances **read-only** → post recommendations.
+- **Admin:** everything a member can do, plus → approve / reject advisor applications → handle reports (and suspend users) → view aggregate platform insights.
+
+**Flow diagram (member-advisor lifecycle).**
+
+```
+Member registers / logs in
+   |
+   v
+Manages wallets, transactions, budgets, goals
+   |
+   v
+Discovers an advisor
+   |
+   v
+Hires: picks a service + pays (simulated)
+   |    engagement = REQUESTED
+   v
+Advisor accepts
+   |    engagement = ACTIVE
+   v
+Advisor reads the member's finances (read-only)
+   |
+   v
+Advisor posts recommendations
+   |
+   v
+Member completes them + reviews the advisor
+   |
+   v
+Either party ends the engagement
+        engagement = ENDED (advisor access cut)
+```
 
 ---
 
 ## 4. User Roles and Responsibilities
 
-The system has **three roles** built as a superset ladder: an advisor is a member plus advisor powers, and an admin is a member plus platform powers. Authorization is enforced at the API in three layers: (1) verify the JWT and load the fresh user (rejecting a suspended user), (2) check the role against an explicit **allow-set** of roles, and (3) check ownership or an active engagement for the specific record.
+Three roles form a superset ladder: an advisor is a member plus advisor powers; an admin is a member plus platform powers. Authorization runs in three API layers: (1) verify the JWT and load the fresh user (rejecting a suspended one), (2) check the role against an explicit **allow-set**, (3) check ownership or an active engagement for the specific record.
 
-*Example:* an advisor opens `/advisor/members/123/transactions`. Layer 1 checks their token and loads their user row, Layer 2 checks their role is ADVISOR, Layer 3 checks an ACTIVE engagement links them to member 123. If member 123 ended it, this returns 403.
+*Example:* an advisor opens `/advisor/members/123/transactions`. Layer 1 loads their user; Layer 2 confirms role = ADVISOR; Layer 3 confirms an ACTIVE engagement links them to member 123 — if it ended, this returns 403.
 
-### 4.1 Admin (platform operator)
-- **Approvals & monitoring:** reviews and approves or rejects advisor applications; investigates and resolves user reports (may suspend accounts); manages user accounts and the shared **system category** catalogue.
-- **Dashboard:** advisor-application queue, reports/moderation queue, platform **aggregate** insights (users by role, active engagements, ratings), and user management.
-- **Privacy boundary:** the admin **cannot** read any member's private finances. There is no god-mode. Cross-user visibility is limited to aggregate totals — never raw transactions.
+### 4.1 Admin (Superuser)
+- **Responsibilities:** manages their own finances like any member, and runs the platform.
+- **Approvals & monitoring:** approves or rejects advisor applications; investigates and resolves user reports (and can suspend a user); monitors the platform through aggregate insights.
+- **Also manages:** user accounts and the shared **system-category** catalogue.
+- **Dashboard:** advisor-application queue, reports/moderation queue, aggregate platform insights, and user & system-category management.
+- **Privacy boundary:** an admin **cannot** read any member's private finances — cross-user visibility is aggregate totals only.
 
-### 4.2 Member (owns the core entity)
-- **Creates:** wallets (accounts), transactions (income, expense, transfer, adjustment; each with a title and description and an optional receipt image), budgets, savings goals, and **custom** categories. Can **apply to become an advisor** and can **hire** advisors.
-- **Edits/deletes:** any of their **own** records. Wallet balances are system-maintained (calculated from transactions). A wallet that still has transactions cannot be deleted until they are removed (the API returns 409).
-- **Interaction with advisors:** hires an advisor via a chosen service and a simulated payment; receives recommendations and marks them completed or dismissed; reviews the advisor after the engagement.
-- **Business-logic limits:** a member can access **only** their own data; a transaction amount must be positive (except an ADJUSTMENT, which carries a signed up-or-down delta); a transfer must move money between two different wallets that both belong to the same member.
-- **Dashboard:** income vs expense, budget status, goal progress, recent transactions, and a "My Advisor" panel (action items and engagement status).
+### 4.2 Member (Role Type A)
+- **Creates:** wallets (accounts), transactions, budgets, savings goals, and custom categories.
+- **Edits / deletes:** any of their **own** records. A wallet balance is system-calculated (never edited directly), and a wallet that still has transactions cannot be deleted until they are removed (returns **409**).
+- **Interaction with the core entity (Transaction):** each transaction is one of four types — an **income** or **expense** changes a single wallet the member owns (paying a shopkeeper in cash simply lowers the Cash wallet; the payee is only a label, not a wallet); a **transfer** moves money between two of the member's own wallets (e.g. bank → cash); an **adjustment** corrects a balance up or down.
+- **Marketplace:** can apply to become an advisor; can browse and hire advisors (simulated payment); receives the advisor's **recommendations** (action items, e.g. "cancel unused subscriptions") and marks each one **completed** (done) or **dismissed** (skipped) so both sides can track progress; and reviews (rates) the advisor after the engagement. Any user can **report** another user.
+- **Dashboard:** income vs expense, budget status, goal progress, recent transactions, and a "My Advisor" panel (recommendations to complete and engagement status).
+- **Business-logic restrictions:** a member sees and changes **only their own** data, and the app stores only that member's own wallets (never anyone else's). Every amount is a **positive** number — the transaction *type* (income vs. expense) decides whether money comes in or goes out, not a minus sign — except an **adjustment**, which may be positive or negative to correct a balance. The two-wallet rule applies **only to transfers** (both wallets must be the member's own, and different); paying anyone else — inside or outside the app — is an **expense** that touches just one wallet; you record *who* you paid in the transaction's title or category (the payee is a label, not a wallet).
 
-### 4.3 Advisor
-- **Actions:** keeps all member abilities, and also manages a public **profile** (headline, bio, expertise, open- or closed-for-work), creates **services** (one-time or recurring pricing), and accepts, rejects, or ends engagement requests.
-- **Interaction with the core entity:** for members who hired them, the advisor has **read-only** access to that member's transactions, budgets, goals, and a summary. The advisor can **never create, edit, or delete** a member's records.
-- **Business-logic limits:** all client access is scoped to an **active** engagement; ending it cuts access immediately (the next read returns 403). Posting a recommendation requires an active engagement.
-- **Dashboard:** their own finances (as a member) plus a provider area — profile, services, incoming engagement requests, client list with read-only summaries, recommendation composer, and reviews received.
+### 4.3 Advisor (Role Type B)
+- **Actions they can perform:** everything a member can, plus manage a public **profile** (with an open/closed-for-work toggle), create **services** (one-time or recurring pricing), and **accept / reject / end** engagement requests. Within an active engagement they **create recommendations (action items)**; after an engagement they **receive the member's rating/review**.
+- **How they interact with the core entity:** within an **active** engagement, an advisor has **read-only** access to the hired member's transactions (and budgets, goals, and summary) — they can **never create, edit, or delete** a member's records. Access is scoped to the active engagement; ending it cuts access immediately (the next read returns **403**).
+- **Dashboard:** two parts — (1) their **own finances**, the same as a member's dashboard; and (2) an **advisor work area** with their public profile and the services they offer, incoming hire requests (engagements to accept or reject), a list of current clients with read-only finance summaries, a place to write recommendations, and the reviews members have left them.
 
 ---
 
 ## 5. Core Entity Design
 
-**Name of Core Entity:** `Transaction`
+**Core Entity:** `Transaction`
 
 | Attribute | Type | Purpose |
 |-----------|------|---------|
 | id | UUID | Primary key |
 | userId | UUID (FK → User) | **Ownership** — the member who owns it |
-| walletId | UUID (FK → Wallet) | Source wallet (account) |
+| walletId | UUID (FK → Wallet) | The account it affects |
 | toWalletId | UUID (FK → Wallet, nullable) | Destination wallet (transfers only) |
-| categoryId | UUID (FK → Category, nullable) | Category (supports **custom** categories) |
+| categoryId | UUID (FK → Category, nullable) | Category (supports custom categories) |
 | type | Enum (INCOME / EXPENSE / TRANSFER / ADJUSTMENT) | Direction of money |
-| amount | Numeric(14,2) | Value; > 0 for every type except ADJUSTMENT, which is a signed delta |
+| amount | Numeric(14,2) | Value; > 0 except ADJUSTMENT (signed delta) |
 | title | Varchar | Short name, e.g. "July salary" |
-| note | Text (nullable) | Longer description; searchable together with the title |
-| receiptUrl | Varchar (nullable) | **Media support** — uploaded receipt image |
+| note | Text (nullable) | Description; searchable with the title |
+| receiptUrl | Varchar (nullable) | **Media** — uploaded receipt image |
 | occurredAt | Date | When it happened |
 | createdAt / updatedAt | Timestamp | Audit |
 
-This meets the core-entity checklist: **title** (`title`), description (`note`), date (`occurredAt`), category/type, media upload (`receiptUrl`), and an ownership link to a member (`userId`).
+Meets the core-entity checklist: title, description (`note`), date (`occurredAt`), category/type, media (`receiptUrl`), and ownership (`userId`).
 
-**Related entities (well above the minimum of three).** The full model has 14 entities. Ledger layer: `User`, `Wallet` (an account), `Category` (system-wide or a member's own), `Transaction`, `Budget`, `Goal`. Marketplace layer: `AdvisorApplication`, `AdvisorProfile`, `Service`, `Engagement` (the paid member↔advisor connection; an ACTIVE one is the only thing that grants advisor read access), `Payment` (**simulated**), `Recommendation` (the advisor's action item), `Review`, `Report`.
-
-The design shows every relationship type the requirement asks for:
-- **One-to-one:** User ↔ AdvisorProfile.
-- **One-to-many:** User → Wallet / Transaction / Budget / Goal; AdvisorProfile → Service; Engagement → Recommendation.
-- **Many-to-one:** Transaction → Category / Wallet.
-- **Self-referential many-to-many (with state):** Member ↔ Advisor via Engagement; User ↔ User via Report.
+**Full model — 14 entities.** Ledger: `User`, `Wallet`, `Category`, `Transaction`, `Budget`, `Goal`. Marketplace: `AdvisorApplication`, `AdvisorProfile`, `Service`, `Engagement`, `Payment` (simulated), `Recommendation`, `Review`, `Report`. Relationships:
+- **One-to-one:** User ↔ AdvisorProfile
+- **One-to-many:** User → Wallet / Transaction / Budget / Goal; AdvisorProfile → Service; Engagement → Recommendation
+- **Many-to-one:** Transaction → Category / Wallet
+- **Self-referential many-to-many (with state):** Member ↔ Advisor via Engagement; User ↔ User via Report
 
 ---
 
 ## 6. Feature Implementation Status
 
-At the time of this initial report the **design is finalized** and implementation is beginning. "Designed" means the entities, endpoints, and rules are specified; "In progress" means coding has started.
+The design is finalized and the **project foundation is implemented and running**; feature coding is now beginning. *Implemented* = built and working; *Designed* = entities, endpoints, and rules are specified but not yet coded.
 
 | # | Feature | Status |
 |---|---------|--------|
-| 1 | Multi-role system (Member / Advisor / Admin) with JWT + RBAC | Designed → in progress |
-| 2 | Core business entity (Transaction) with wallets and calculated balances | Designed → in progress |
-| 3 | Authentication & authorization (JWT, bcrypt, three-layer API guards + engagement scope) | Designed → in progress |
+| 0 | Foundation & API skeleton (setup, PostgreSQL via TypeORM, Express app, centralized error handling, `/api/health`) | **Implemented** |
+| 1 | Multi-role system (Member / Advisor / Admin) with JWT + RBAC | Designed |
+| 2 | Core entity (Transaction) with wallets and calculated balances | Designed |
+| 3 | Authentication & authorization (JWT, bcrypt, three-layer guards + engagement scope) | Designed |
 | 4 | Role-specific dashboards | Designed |
-| 5 | Ledger operations (income, expense, transfer, signed adjustment; budgets; goals) | Designed |
-| 6 | Advanced search & filtering (transactions **and** advisor discovery) | Designed |
-| 7 | Review system (advisor recommendations/action items + post-engagement reviews) | Designed |
+| 5 | Ledger operations (income, expense, transfer, adjustment; budgets; goals) | Designed |
+| 6 | Advanced search & filtering (transactions and advisor discovery) | Designed |
+| 7 | Review system (recommendations + post-engagement reviews) | Designed |
 | 8 | Completion logic (recommendation completion + savings-goal auto-achieve) | Designed |
-| 9 | Advisor marketplace (application/approval, profiles, services, hire/engagement, **simulated** payments, moderation) | Designed → planned |
+| 9 | Advisor marketplace (application/approval, profiles, services, hire/engagement, simulated payments, moderation) | Designed |
 
-**Planned for a later version (v2).** These are not part of this submission and are listed only for honesty: a portfolio layer (assets, liabilities, and a net-worth number); recurring rules that auto-post salary/EMI/SIP on a schedule; in-app messaging/chat; and notifications. See `docs/future/deferred-features.md`.
+**Deferred to v2** (not in this submission, listed for honesty): portfolio layer (assets, liabilities, net worth); recurring auto-posting; in-app chat; notifications.
 
 ---
 
 ## 7. Tech Stack Used and Purpose
 
-| Technology | Purpose in Project |
-|-----------|--------------------|
-| **Node.js (LTS)** | The JavaScript runtime the whole backend runs on. Its non-blocking, event-driven I/O suits an I/O-bound REST API (most time is spent waiting on PostgreSQL, not on the CPU). Using JavaScript/TypeScript on both client and server means less context-switching and fewer integration bugs. Express and all backend tools run on Node.js. |
-| **Express** | Small HTTP layer for the REST API *(a Node.js web framework)*; keeps the backend cleanly layered (routes → controllers → services → repositories). |
-| **PostgreSQL** | Relational database. Its foreign keys, check constraints, and ACID transactions keep the money ledger and the engagement/payment state correct. *Why Postgres:* a wallet balance is only ever changed inside a DB transaction, so a partly-failed transfer leaves balances unchanged. |
-| **TypeORM** | Entity-first ORM: the schema is built **programmatically from entities** (no manual table creation), and parameterized queries prevent SQL injection. |
-| **React + TypeScript (Vite)** | Component-based frontend for a responsive, role-aware single-page app; TypeScript adds compile-time type safety. |
-| **JWT / Token** | Stateless login. The token carries the user id and role, but the API reloads the user row on every request so the database is the source of truth for role and status. *Why:* a suspended user is rejected at once, and a freshly-approved advisor gets access on their next request with no re-login. |
-| **Redis** *(optional, deferred)* | Reserved for caching frequently-read reports and advisor listings later; not used in the initial version. |
-| **Additional libraries** | Backend: **bcrypt** (password hashing), **class-validator/zod** (server-side validation), **multer** (receipt image upload, images only, size-limited). Frontend: **react-router** (routing and UI-level role guards), **axios** (typed API calls), **react-hook-form** (forms/validation), **recharts** (report charts), **Tailwind CSS** (styling). |
-
-**Why the allow-set guard.** Roles are checked against an explicit list of allowed roles, not a rank number. This lets us deliberately block admin from `/advisor/*` routes (an admin is not an advisor), which a simple "higher rank wins" check could not do.
+| Technology | Purpose |
+|-----------|---------|
+| **Node.js (LTS)** | The backend runtime; non-blocking I/O suits an I/O-bound REST API, and one language across client and server reduces integration bugs. |
+| **Express** | Minimal Node.js web framework; keeps the backend cleanly layered (routes → controllers → services → repositories). |
+| **PostgreSQL** | Relational database; foreign keys, constraints, and ACID transactions keep the ledger correct — a wallet balance only changes inside a DB transaction, so a failed transfer leaves balances unchanged. |
+| **TypeORM** | Entity-first ORM; the schema is built programmatically from entities (no manual tables), and parameterized queries prevent SQL injection. |
+| **React + TypeScript (Vite)** | Component-based, role-aware SPA; TypeScript gives compile-time type safety. |
+| **JWT** | Stateless login; the API reloads the user on each request so the DB is the source of truth for role/status (a suspended user is blocked at once; a new advisor needs no re-login). |
+| **Redis** *(deferred)* | Reserved for caching reports/listings later; not used in this version. |
+| **Key libraries** | **bcrypt** (password hashing), **class-validator** (server-side validation), **multer** (receipt upload), **axios** + **react-router** (frontend), **react-hook-form**, **Tailwind CSS**. |
 
 ---
 
-## 8. Additional Features (If Any)
+## 8. Additional Features
 
-| Feature | Why it's useful | Technology | Status |
-|---------|-----------------|-----------|--------|
-| **Advisor marketplace** | Members discover and hire approved advisors; this is the main thing that sets FinPilot apart from a plain tracker. | Express + TypeORM (AdvisorProfile, Service, Engagement) | Core to this project |
-| **Coaching loop (recommendations → completion)** | The advisor assigns action items; the member completes or dismisses them; both see progress — this turns advice into accountable action. | Backend service layer | Designed |
-| **Read-only engagement access** | An ACTIVE engagement is the only thing that lets an advisor see a member's data, and only for reading; ending it cuts access immediately. | Three-layer RBAC + `assertActiveEngagement` | Designed |
-| **Reviews & moderation** | Ratings plus a report/investigate flow keep the marketplace trustworthy; the admin can suspend a user. | PostgreSQL + admin tools | Planned |
-| **Payment simulation** | Members "pay" for a service (one-time or recurring price) without a real gateway; payments are clearly labelled fake. | `PaymentService` (stub) | Planned |
-| **Receipt image upload** | Attach proof to a transaction; satisfies the media requirement. It never changes a balance. | multer + local storage | Planned |
-| **Calculated wallet balances** | A wallet balance is derived from its transactions and only changed inside a DB transaction, so the ledger stays correct even if an operation fails partway. | TypeORM (`dataSource.transaction`) + `utils/money.ts` | Designed |
+| Feature | Why it's useful | Status |
+|---------|-----------------|--------|
+| **Advisor marketplace** | Members discover and hire approved advisors and get coaching on their finances under consent-based, read-only access. | Designed |
+| **Recommendations & completion** | Advisor assigns recommendations (action items); the member marks each completed or dismissed; both sides see progress — turning advice into accountable action. | Designed |
+| **Payment simulation** | Members "pay" for a service (clearly labelled fake, no real gateway). | Planned |
+| **Receipt image upload** | Attach proof to a transaction; never changes a balance. | Planned |
+| **Calculated wallet balances** | Balances are derived from transactions and only changed inside a DB transaction, so the ledger stays correct even if an operation fails partway. | Designed |
 
 ---
 
-*Prepared by Akash Das · Term T22026_cs4010 · «date of submission»*
+*Akash Das · Term T22026_cs4010 · «date of submission»*

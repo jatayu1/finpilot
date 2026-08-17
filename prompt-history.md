@@ -22,12 +22,45 @@
 
 ## Entries
 
-### [2026-07-03] Project planning & documentation — restructuring the design docs
-- **Prompt used:** *(your own words — roughly)* "I'm building a personal money-tracker web app for my college App Dev Lab project. Review my existing `docs/` folder, tell me if the files are shallow or repetitive, and restructure them into concrete, useful docs. Also create the files my college requires."
-- **AI response summary:** Found heavy duplication and filler in the original docs. Proposed a leaner set (vision, requirements, architecture, data model, API spec, RBAC) plus the college's initial report and AI-usage files. Compared two role models (advisor marketplace vs household) in detail. Drafted the new docs after decisions were made.
-- **Your understanding / modification:** *(fill in your own words)* — e.g. "I chose the **advisor** role model for v1 and moved the household idea to v2. I decided to **defer product AI** features. I read each generated doc and confirmed the scope, the 14 entities, and the three roles match what I intend to build."
+### [2026-07-23] Database Config (`data-source.ts`) — TypeORM ↔ Postgres connection
+- **Prompt used:** *(roughly)* "Give me the code for `config/data-source.ts` — the TypeORM connection to my `finpilot` Postgres database, with `synchronize` on in dev so it builds the tables from my entities."
+- **AI response summary:** Provided `export const AppDataSource = new DataSource({...})` — `type: 'postgres'`, `url` from the env config, `synchronize: env.nodeEnv !== 'production'` (auto-builds tables from entities in dev, off in production), `logging` in dev, and an empty `entities: []` to fill as entities are added. Imports `reflect-metadata` first.
+- **Your understanding / modification:** AppDataSource is my single DB connection; services get their repositories from it. `synchronize` builds tables from my entity classes (the no-manual-tables rule) and is off in production for safety. `reflect-metadata` must load before the decorators work.
 
-> Note: this entry is about **planning and documentation**, which is *not* a scored code component (see [ai_usage.md](ai_usage.md)). Keep it for transparency. Your *code* prompt-history starts once you begin building `client/` and `server/`.
+---
+
+### [2026-07-24] App & Server Setup (`app.ts` + `server.ts`) — Express app + boot
+- **Prompt used:** *(roughly)* "Give me `app.ts` (Express app with cors, express.json, and an inline `/api/health` route, exported) and `server.ts` (the entry point that connects to Postgres via `AppDataSource.initialize()` then `app.listen(4000)`)."
+- **AI response summary:** `app.ts` — creates the Express app, adds `cors({ origin: env.corsOrigin })` and `express.json()`, defines an inline `/api/health` route, and `export default app`. `server.ts` — imports `reflect-metadata`, `app`, `AppDataSource`, `env`; an async `start()` that `await`s `AppDataSource.initialize()` then `app.listen(env.port)`, wrapped in try/catch with `process.exit(1)` on failure.
+- **Your understanding / modification:** app.ts just configures and exports the app; server.ts is the entry point that starts it. I connect the DB first, then listen, so the server only accepts requests once Postgres is ready. `app.listen` keeps the process alive.
+
+---
+
+### [2026-07-24] Routes — health.routes.ts
+- **Prompt used:** *(roughly)* "implement `server/src/routes/health.routes.ts`"
+- **AI response summary:** A small Express `Router` with `GET /health` that returns `ok(res, { status: 'up', time })` using the standard response envelope; exported default, to be mounted under `/api` in `app.ts`. Moves the health check out of `app.ts` into its own routes file (the routes → controller → service pattern).
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "My first routes file. A `Router` groups routes; `app.ts` mounts it at `/api` so `/health` becomes `/api/health`. It uses the `ok()` helper so the health check returns the same envelope as every other endpoint."
+
+---
+
+### [2026-08-17] Frontend Services — client/src/services/api.ts
+- **Prompt used:** *(roughly)* "implement `client/src/services/api.ts` — axios instance with `baseURL` from `VITE_API_BASE_URL` + an auth-interceptor placeholder for M1"
+- **AI response summary:** A single axios instance (`api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL })`) exported for the whole frontend, plus a request interceptor placeholder that currently passes requests through and has a `TODO` to attach `Authorization: Bearer <token>` in M1.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "One shared axios instance sets the base URL (and later the auth token) in one place. `import.meta.env.VITE_API_BASE_URL` reads my `client/.env`. The request interceptor runs before every request; in M1 I fill it in to add the JWT header."
+
+---
+
+### [2026-08-17] Routes — aggregator (routes/index.ts) + relative paths
+- **Prompt used:** *(roughly)* "implement Way 3 — the routes aggregator with relative paths, so adding new APIs doesn't touch app.ts"
+- **AI response summary:** Changed `health.routes.ts` to a relative path (`router.get('/')`); created `routes/index.ts` that mounts each feature router under its prefix (`router.use('/health', healthRoutes)`); simplified `app.ts` to mount the aggregator once (`app.use('/api', apiRoutes)`). Adding a new API is now one line in `routes/index.ts` — `app.ts` stays untouched.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The aggregator is the one place that lists all API routers. Relative paths keep the feature name and `/api` each in one spot (DRY), and I add new features without editing app.ts."
+
+---
+
+### [2026-08-17] Frontend — App shell, theme (design system), Card, health panel
+- **Prompt used:** *(roughly)* "implement `client/src/App.tsx` — a minimal layout shell with a health-check panel, but make it real/reusable with the same theme as the eventual UI"
+- **AI response summary:** Set up a reusable design system in `index.css` (CSS-variable tokens for colors/spacing/radius/shadow, light + dark, plus `.card`/`.badge` primitives and the `.app` layout); a reusable `components/Card.tsx`; and `App.tsx` — a header + main layout rendering a `HealthPanel` that calls `GET /api/health` via the axios instance and shows loading / up / unreachable states (reading `res.data.data` from the standard envelope).
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The theme lives in `index.css` as CSS variables, so every screen reuses the same colors/spacing. `Card` is a reusable container. The health panel proves the frontend can reach the API and shows the loading/empty/error pattern I'll use on every data screen."
 
 ---
 

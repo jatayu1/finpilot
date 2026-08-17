@@ -101,6 +101,27 @@ Plus a small helper function, **`notify(userId, kind, title, body, link)`**, tha
 
 ---
 
+## 5. Per-Payee / Merchant Tracking
+
+**What it is.** In v1 a member records *who* they paid using the transaction's **title** and **category** (e.g. title "Ramesh — fruit vendor", category "Groceries"), and categories already give spending trends per category. Per-payee tracking would add a proper **Payee** (a vendor/person/business the member owns as a label) that a transaction can point to, so the member could see totals and trends **per payee** — e.g. "₹5,000 spent with Ramesh over six months" — not just per category.
+
+**Entity and fields.**
+
+| Entity | Fields |
+| --- | --- |
+| Payee | id, userId (owner), name, kind (vendor / person / business / other), note |
+
+A transaction would gain an optional `payeeId` (FK → Payee, nullable). A payee is **a label the member owns — not a wallet**; the app never tracks the payee's balance.
+
+**How it plugs back into v1.**
+
+- One-to-many: User → Payee, and Payee → Transaction (many transactions can share one payee).
+- The Transaction entity gains one nullable `payeeId` column; everything else stays the same. Income/expense still touch one of the member's own wallets — the payee is only extra metadata.
+- Paying another app user (e.g. an advisor) is already recorded via the **Payment** entity; a Payee would cover *external* people or vendors that are not app users.
+- Reuses existing search/filter: transactions could be filtered and summed by `payeeId` the same way they are by category today.
+
+---
+
 ## Why these are deferred
 
-FinPilot v1 is a college build with a fixed scope: a personal money-tracker plus an advisor marketplace with simulated payments. The four features above are real and useful, but each adds new tables, new jobs, or new UI that are not needed to prove the graded requirements (RBAC, the core Transaction entity, data integrity, search, and the marketplace spine). Parking them here keeps v1 small enough to finish and grade, while saving the design so v2 can pick it up cleanly.
+FinPilot v1 is a college build with a fixed scope: a personal money-tracker plus an advisor marketplace with simulated payments. The features above are real and useful, but each adds new tables, new jobs, or new UI that are not needed to prove the graded requirements (RBAC, the core Transaction entity, data integrity, search, and the marketplace spine). Parking them here keeps v1 small enough to finish and grade, while saving the design so v2 can pick it up cleanly.

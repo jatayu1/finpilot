@@ -1,0 +1,25 @@
+import dotenv from 'dotenv';
+
+// Load the .env file into process.env. This must run before we read any variable.
+dotenv.config();
+
+// Helper: return a required variable, or stop the whole server with a clear message.
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`❌ Missing required environment variable: ${name}`);
+    process.exit(1); // fail fast — never run a half-configured server
+  }
+  return value;
+}
+
+// One typed config object the rest of the app imports (never process.env directly).
+export const env = {
+  port: Number(process.env.PORT) || 4000,
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  databaseUrl: required('DATABASE_URL'),
+  jwtSecret: required('JWT_SECRET'),
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '1d',
+  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5175',
+  bcryptRounds: Number(process.env.BCRYPT_ROUNDS) || 10,
+};

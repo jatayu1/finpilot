@@ -1,122 +1,69 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import { useEffect, useState } from 'react';
+import api from './services/api';
+import { Card } from './components/Card';
 
-function App() {
-  const [count, setCount] = useState(0)
+// M0 end-to-end proof: the app shell + a panel that calls GET /api/health.
+// The theme (index.css tokens) and this layout are the reusable base for the real UI.
+
+type Health =
+  | { state: 'loading' }
+  | { state: 'ok'; time: string }
+  | { state: 'error'; message: string };
+
+function HealthPanel() {
+  const [health, setHealth] = useState<Health>({ state: 'loading' });
+
+  useEffect(() => {
+    // The API returns the standard envelope { success, data: { status, time } },
+    // and axios wraps that in res.data — so the payload we want is res.data.data.
+    api
+      .get('/health')
+      .then((res) => setHealth({ state: 'ok', time: res.data.data.time }))
+      .catch((err) =>
+        setHealth({ state: 'error', message: err?.message ?? 'Could not reach the API' }),
+      );
+  }, []);
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+    <Card title="Backend health">
+      {health.state === 'loading' && (
+        <span className="badge badge-muted">
+          <span className="dot" /> Checking…
+        </span>
+      )}
+      {health.state === 'ok' && (
+        <>
+          <span className="badge badge-success">
+            <span className="dot" /> API is up
+          </span>
+          <p className="muted" style={{ marginTop: 'var(--space-3)' }}>
+            Server responded at {new Date(health.time).toLocaleString()}.
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+        </>
+      )}
+      {health.state === 'error' && (
+        <>
+          <span className="badge badge-danger">
+            <span className="dot" /> API unreachable
+          </span>
+          <p className="muted" style={{ marginTop: 'var(--space-3)' }}>{health.message}</p>
+        </>
+      )}
+    </Card>
+  );
 }
 
-export default App
+export default function App() {
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="app-brand">
+          Fin<span>Pilot</span>
+        </div>
+      </header>
+      <main className="app-main">
+        <HealthPanel />
+      </main>
+    </div>
+  );
+}
