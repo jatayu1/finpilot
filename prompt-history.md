@@ -64,6 +64,83 @@
 
 ---
 
+### [2026-08-18] Entities — User (`users` table)
+- **Prompt used:** *(roughly)* "implement `server/src/entities/User.ts` — id uuid PK, email unique lowercased, passwordHash, fullName, role enum (MEMBER/ADVISOR/ADMIN default MEMBER), status enum (ACTIVE/SUSPENDED default ACTIVE), baseCurrency char(3) default INR, avatarUrl nullable, createdAt/updatedAt; unique index on email; Postgres enum types; add User to data-source.entities[]"
+- **AI response summary:** A TypeORM entity `User` mapped to the `users` table: two string enums (`UserRole`, `UserStatus`), a uuid primary key, a unique `email` column (which creates the unique index), `passwordHash`, `fullName`, Postgres-enum `role`/`status` with defaults, `char(3)` `baseCurrency` default `'INR'`, nullable `avatarUrl`, and `@CreateDateColumn`/`@UpdateDateColumn` timestamps. Also registered `User` in `data-source.entities[]`.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The entity is the `users` table; each decorator maps a class field to a column. `unique: true` on email gives the unique index. `role`/`status` are Postgres enums so the DB rejects invalid values. The `!` marks fields TypeORM assigns at runtime. I registered it in `data-source` so `synchronize` creates the table; email is lowercased in `auth.service`, and `passwordHash` holds the bcrypt hash, never the plaintext."
+
+---
+
+### [2026-08-18] Middlewares — validate (generic DTO validator)
+- **Prompt used:** *(roughly)* "implement `server/src/middlewares/validate.ts` — a generic body/query validator (class-validator/class-transformer) that throws `ValidationError` (VALIDATION_ERROR/400) with field messages"
+- **AI response summary:** A higher-order middleware `validate(DtoClass, source='body')` that: `plainToInstance` turns the raw request part into a DTO instance (running `@Transform`, e.g. email lowercasing); `class-validator`'s `validate(..., { whitelist: true })` checks it (whitelist strips undecorated fields like a client-sent `role`); on failure it collects each field's constraint messages and throws `ValidationError` (→ 400 via the errorHandler); on success it writes the cleaned instance back and calls `next()`. Uses `next(err)` so it works under Express 5.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "One reusable middleware for every endpoint: I give it a DTO, it turns `req.body` into that class, validates, and either throws a 400 with the field messages or passes the cleaned data on. `whitelist: true` drops extra fields the client sent (so `role` can't sneak in). It needs `plainToInstance` first or the decorators wouldn't fire."
+
+---
+
+### [2026-08-18] Services — auth.service `register` (+ signToken / toPublicUser)
+- **Prompt used:** *(roughly)* "implement `server/src/services/auth.service.ts` register({ email, password, fullName }) — lowercase email; reject duplicate with ConflictError (409); bcrypt-hash (rounds from BCRYPT_ROUNDS); create user role=MEMBER, status=ACTIVE; return { user, token }; never let the caller choose role"
+- **AI response summary:** `register()` lowercases the email, rejects a duplicate via `ConflictError (409)`, bcrypt-hashes the password with `env.bcryptRounds`, creates the user with `role=MEMBER`/`status=ACTIVE` set in code (never from the caller), saves it, and returns the safe user + a JWT. Plus two helpers: `signToken(user)` (signs `{ sub, role }` with `env.jwtSecret`/`jwtExpiresIn`) and `toPublicUser(user)` (returns every field EXCEPT `passwordHash`). Repository fetched lazily via `AppDataSource.getRepository(User)`.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "register is the business logic: check the email isn't taken, hash the password, save a MEMBER, hand back a token. I set role/status myself so a client can't self-promote. `toPublicUser` guarantees the hash never leaves the server; `signToken` is the only place a token is minted."
+
+---
+
+### [2026-08-18] Services — auth.service `login`
+- **Prompt used:** *(roughly)* "implement `login({ email, password })` — find by lowercased email; bcrypt compare; on failure UnauthenticatedError (401); sign JWT { sub, role } with JWT_EXPIRES_IN; return { user, token }"
+- **AI response summary:** `login()` lowercases the email, looks the user up, and uses a single short-circuit `if (!user || !(await bcrypt.compare(password, user.passwordHash)))` that throws one generic `UnauthenticatedError (401)` ("Invalid email or password.") for both unknown-email and wrong-password cases (prevents user enumeration). On success it returns `toPublicUser(user)` + `signToken(user)`. Reuses the existing helpers.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "login checks credentials: find by email, bcrypt.compare against the stored hash. I return the SAME error whether the email is unknown or the password is wrong, so nobody can probe which emails exist. On success I mint a token with signToken and return the safe user."
+
+---
+
+### [2026-08-18] Services — auth.service `logout`
+- **Prompt used:** *(roughly)* "implement logout() — stateless no-op (client discards token); returns success"
+- **AI response summary:** A one-line `logout()` returning `{ message: 'Logged out.' }`. It's a deliberate no-op: with stateless JWT the server keeps no session to invalidate — the client discards its token. Kept as an explicit endpoint for API symmetry and as a seam for future token revocation / refresh tokens.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "Logout does nothing server-side because JWT is stateless — the token isn't stored anywhere, so there's nothing to delete. The client just discards its token. I keep the endpoint so the API stays consistent and so there's a place to add refresh-token revocation later."
+
+---
+
+### [2026-08-18] Services — auth.service `me`
+- **Prompt used:** *(roughly)* "implement me(userId) — return current user (id, email, fullName, role, status, baseCurrency, avatarUrl); hasAdvisorProfile scaffolded as false (wired for real in M5)"
+- **AI response summary:** `me(userId)` loads the user by id and returns `toPublicUser(user)` plus `hasAdvisorProfile: false` (a scaffold the frontend uses to decide advisor UI; M5 computes it from a real AdvisorProfile lookup). Throws `UnauthenticatedError` if the id has no row (defensive — `authenticate` normally guarantees existence). Completes `auth.service`.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "me returns the logged-in user's safe profile so the frontend can hydrate on load. hasAdvisorProfile is hard-coded false for now; in M5 it becomes a real check. It reuses toPublicUser so the hash never leaks."
+
+---
+
+### [2026-08-18] Controllers — auth.controller (register/login/logout/me)
+- **Prompt used:** *(roughly)* "implement `server/src/controllers/auth.controller.ts` — register, login, logout, me handlers; call the service, return via ok(); never expose passwordHash"
+- **AI response summary:** Four thin Express handlers that read the validated request (`req.body`, or the user id from `req.user` for `me`), call the matching `auth.service` function, and send the result via `ok()` — `register` with 201, the rest 200. Errors are forwarded with `next(err)` to the central errorHandler. No business logic in the controller; `passwordHash` never appears because the service returns users via `toPublicUser`. (`me` reads `req.user` via a temporary typed cast until the Express `Request` augmentation lands with `authenticate`.)
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The controller is just the bridge: take the HTTP request, call the service, format the response with ok(). All the real logic is in auth.service. register returns 201 because it creates a resource; me gets the user id from req.user (set by authenticate)."
+
+---
+
+### [2026-08-18] Routes — auth.routes (POST /register) + aggregator mount
+- **Prompt used:** *(roughly)* "implement `server/src/routes/auth.routes.ts` — POST /register, public; validate(RegisterDto) → register (mounted at /api/auth)"
+- **AI response summary:** Created `auth.routes.ts` with `router.post('/register', validate(RegisterDto), authController.register)` (relative path), and mounted it in `routes/index.ts` via `router.use('/auth', authRoutes)` → endpoint is `POST /api/auth/register`. The chain runs `validate` (checks/normalizes the body, drops `role`, 400 on bad input) before the controller. First endpoint where the DTO + validate middleware are actually used.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The route wires the pieces together: validate(RegisterDto) runs first as middleware, then the controller. Relative path '/register' + the aggregator mounting at '/auth' makes /api/auth/register. This is where my DTO and validator finally do their job."
+
+---
+
+### [2026-08-18] Middlewares — authenticate (Layer 1, rule #6)
+- **Prompt used:** *(roughly)* "implement `server/src/middlewares/auth.ts` → authenticate — read Bearer JWT; verify signature/expiry (else UnauthenticatedError); reload the fresh user from the DB by sub; 401 if missing; 401 if SUSPENDED; attach req.user with the DB's current role+status (not the token's)"
+- **AI response summary:** `authenticate(req,res,next)` parses `Authorization: Bearer <token>` (checks the scheme), `jwt.verify`s signature+expiry (401 on failure), reads `sub`, then RELOADS the fresh user from the DB by id — 401 if missing, 401 if `status === SUSPENDED` — and attaches a slim `req.user = { id, role, status }` using the DB's current values, not the token's. Errors flow to the errorHandler via next(err). Also added `src/types/express.d.ts` (the global `Request.user` type) and set `"ts-node": { "files": true }` in tsconfig so ts-node loads that ambient augmentation.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "authenticate proves who the caller is on every protected route. The key is I re-read the user from the DB instead of trusting the token — so a promotion or a ban takes effect on the very next request without re-login. role/status on req.user come from the DB, not the JWT."
+
+---
+
+### [2026-08-18] Middlewares — roleGuard (Layer 2, rule #1)
+- **Prompt used:** *(roughly)* "implement `server/src/middlewares/roleGuard.ts` → roleGuard(...allowed) — allow-set not a rank: MEMBER allows {MEMBER,ADVISOR,ADMIN}; ADVISOR allows {ADVISOR} only (admin excluded); ADMIN allows {ADMIN} only; 403 ForbiddenError; runs after authenticate"
+- **AI response summary:** `roleGuard(...allowed: UserRole[])` returns a middleware. It builds an effective allow-SET: `MEMBER` expands to all three roles (everyone is a member at base), while `ADVISOR`/`ADMIN` stay literal (so an admin is NOT allowed on advisor routes). After authenticate, it rejects a missing `req.user` with 401 and a role not in the set with `ForbiddenError` (403). Explicitly an allow-set, not a rank comparison, so an admin can't slip into `/advisor/*`.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "roleGuard checks whether my role is in the route's allowed set. MEMBER means everyone; ADVISOR/ADMIN mean exactly that role — an admin does NOT get advisor access (403). It runs after authenticate because it reads req.user.role."
+
+---
+
+### [2026-08-18] Utils — seed (admin seeder)
+- **Prompt used:** *(roughly)* "implement `server/src/utils/seed.ts` — create the admin from ADMIN_EMAIL/PASSWORD/NAME (bcrypt, role=ADMIN, status=ACTIVE); idempotent (skip if exists); wired to npm run seed; admin only ever created here"
+- **AI response summary:** A standalone script `seed()` that reads the admin creds from env (throws if missing), initializes `AppDataSource`, checks for an existing user by that email (idempotent — logs + skips if found), else bcrypt-hashes the password and creates the user with `role=ADMIN`/`status=ACTIVE`, then `destroy()`s the connection so the process exits. Also exposed `adminEmail/adminPassword/adminName` on the `env` config and added the `"seed": "ts-node src/utils/seed.ts"` npm script.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "seed creates the one admin account from .env, and it's idempotent so running it twice is safe. Admin is only ever made here — never through /register — so nobody can self-register as admin. I run it with `npm run seed`."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**

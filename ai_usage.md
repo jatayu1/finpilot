@@ -35,12 +35,12 @@ How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Exa
 
 | Component / Module | Weight | AI-assisted? (N / Partial / Full) | Declared % |
 |--------------------|:------:|:---------------------------------:|:----------:|
-| Entities (`/entities`) | 10 | — | — |
-| Controllers (`/controllers`) | 15 | — | — |
-| Services (`/services`) | 10 | — | — |
-| Routes (`/routes`) | 5 | Partial — routing infrastructure AI-provided (health route + aggregator); feature route files to be hand-written | 1.0 |
-| Middlewares (`/middlewares`) | 5 | — | — |
-| Utils (`/utils`) | 5 | — | — |
+| Entities (`/entities`) | 10 | Partial — `User` entity AI-provided (1 of 14 v1 entities so far); rest added as built | 1.0 |
+| Controllers (`/controllers`) | 15 | Partial — `auth.controller` (register/login/logout/me thin handlers) AI-provided; other controllers to come | 1.0 |
+| Services (`/services`) | 10 | Partial — `auth.service` complete (register + login + logout + me + `signToken`/`toPublicUser` helpers) AI-provided; other feature services to come | 0.9 |
+| Routes (`/routes`) | 5 | Partial — routing infrastructure (health + aggregator) + `auth.routes` (register) AI-provided; more feature routes to come | 1.5 |
+| Middlewares (`/middlewares`) | 5 | Partial — `validate` + `authenticate` (rule #6) + `roleGuard` (rule #1) AI-provided | 3.0 |
+| Utils (`/utils`) | 5 | Partial — `seed` (admin seeder) AI-provided; `money.ts` etc. hand-written | 1.0 |
 
 ### Infrastructure / Optional (10%)
 
@@ -54,7 +54,7 @@ How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Exa
 
 ### Total
 
-**Actual code AI usage so far = 15.5%** — Database Config (6.0) + App & Server Setup (4.0) + Routes (1.0) + Frontend Services (1.0) + Main setup (App shell + health panel, 2.0) + Components (theme + Card, 1.5). Recomputed as each component is built; must stay under ~30%.
+**Actual code AI usage so far = 22.9%** — Database Config (6.0) + App & Server Setup (4.0) + Routes (health + aggregator + auth, 1.5) + Frontend Services (1.0) + Main setup (App shell + health panel, 2.0) + Components (theme + Card, 1.5) + Entities (`User`, 1.0) + Middlewares (`validate` + `authenticate` + `roleGuard`, 3.0) + Services (auth.service complete — register/login/logout/me + helpers, 0.9) + Controllers (auth, 1.0) + Utils (seed, 1.0). Recomputed as each component is built; must stay under ~30%.
 
 **Guiding principle:** I hand-write the business logic and security myself — backend Services, the `authenticate` + allow-set `roleGuard` middlewares, `utils/money.ts`, and the frontend auth logic. AI help is honest and safe for boilerplate: repetitive UI markup, axios calls, route wiring, and TypeORM/DB config (the college allows official docs for config).
 

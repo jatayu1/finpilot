@@ -13,7 +13,7 @@ app.use((req, _res, next) => {
   next();
 });
 
-// Let the React app (:5175) call this API (:4000). Without this, the browser blocks it (CORS).
+// Let the React app (:5176) call this API (:4000). Without this, the browser blocks it (CORS).
 app.use(cors({ origin: env.corsOrigin, credentials: true }));
 
 // Parse incoming JSON request bodies so I can read them as req.body.
