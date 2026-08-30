@@ -141,6 +141,20 @@
 
 ---
 
+### [2026-08-25] Frontend Services — api.ts interceptors
+- **Prompt used:** *(roughly)* "fill `client/src/services/api.ts` interceptors — request attaches Authorization: Bearer <token>; response catches 401 → clears auth + redirects to /login"
+- **AI response summary:** Filled the two placeholder interceptors. Added `TOKEN_KEY = 'finpilot_token'` (exported for AuthContext to reuse). Request interceptor reads the token from localStorage and sets `Authorization: Bearer <token>` when present. Response interceptor, on a 401 WHERE a token existed, clears it and hard-redirects to /login (skips the redirect if already on /login, and — because it requires a token — lets a failed login attempt fall through to the form's own error handling).
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The request interceptor auto-adds my JWT to every call so I don't repeat it. The response interceptor centralizes 'session expired' handling: a 401 while I had a token wipes it and sends me to login. It only fires when a token exists, so a wrong-password login still shows its own error instead of redirecting."
+
+---
+
+### [2026-08-25] Context/Hooks — AuthContext
+- **Prompt used:** *(roughly)* "implement `client/src/context/AuthContext.tsx` — stores token (localStorage) + current user; login/register/logout/refreshMe; exposes user, role, isLoading; on load if a token exists, GET /me to hydrate"
+- **AI response summary:** `AuthProvider` holds `user` + `isLoading` state (the token lives in localStorage under the shared `TOKEN_KEY`). `login`/`register` POST to the auth endpoints, save the returned token, and set the user; `logout` clears the token + user (stateless JWT); `refreshMe` GETs `/auth/me`. A load-time `useEffect` hydrates from `/me` if a token exists (clearing it on failure) and flips `isLoading` off. Exposes derived `role` and a `useAuth()` hook that throws outside the provider.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "AuthContext is the single source of truth for who's logged in. It saves the token to localStorage (the api interceptor reads it) and keeps the user in React state. On refresh it re-fetches `/me` so I stay logged in. `isLoading` stops the app flashing the login page before `/me` resolves."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**

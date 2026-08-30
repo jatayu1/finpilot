@@ -7,21 +7,32 @@ export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
 });
 
-// Request interceptor — PLACEHOLDER, to be filled in M1.
-// In M1 this reads the saved JWT and adds `Authorization: Bearer <token>` to every request.
-// For now it passes the request through unchanged.
+// The single localStorage key for the JWT — exported so AuthContext uses the SAME key.
+export const TOKEN_KEY = 'finpilot_token';
+
+// Request interceptor: attach the saved JWT to every outgoing request (if we have one),
+// so individual API calls never have to set the auth header themselves.
 api.interceptors.request.use((config) => {
-  // TODO (M1): const token = getToken(); if (token) config.headers.Authorization = `Bearer ${token}`;
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
   return config;
 });
 
-// Response interceptor — PLACEHOLDER, to be filled in M1.
-// In M1 this handles a 401 globally (expired/invalid token) — e.g. clear the token and send the
-// user to /login — so every screen doesn't have to handle that itself.
+// Response interceptor: handle an expired/invalid session in ONE place. A 401 while we HAD a
+// token means the session is dead → clear it and send the user to /login. We require a token
+// first so a failed LOGIN attempt (no token yet) falls through to the form's own error handling
+// instead of redirecting.
 api.interceptors.response.use(
   (response) => response, // success: pass the response straight through
   (error) => {
-    // TODO (M1): if (error.response?.status === 401) { clear token; redirect to /login }
+    if (error.response?.status === 401 && localStorage.getItem(TOKEN_KEY)) {
+      localStorage.removeItem(TOKEN_KEY);
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'; // hard redirect (api.ts is outside the React router)
+      }
+    }
     return Promise.reject(error);
   },
 );
