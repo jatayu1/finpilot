@@ -176,6 +176,13 @@
 
 ---
 
+### [2026-08-31] Pages — Register
+- **Prompt used:** *(roughly)* "implement `client/src/pages/Register.tsx` — email/password/fullName form with client-side validation mirroring §5 (not trusted); on success log in + redirect; handle loading + duplicate-email error"
+- **AI response summary:** A Register page mirroring Login with an added fullName field and a client-side `validate()` checking email format + §5 password rules (≥8, upper/lower/digit) for fast feedback (server still re-validates). On submit it calls `useAuth().register(...)` (which auto-logs-in), navigates to `/` on success, maps a 409 to "An account with this email already exists." (generic fallback otherwise), and shows a loading state.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "Register is like Login plus a name field and client-side checks mirroring the server's password rules — but those are just quick feedback; the server re-checks (never trust the client). On success register() logs me in and I go to my dashboard; a duplicate email shows the 409 message."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**
