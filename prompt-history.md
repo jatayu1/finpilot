@@ -169,6 +169,13 @@
 
 ---
 
+### [2026-08-31] Pages — Login
+- **Prompt used:** *(roughly)* "implement `client/src/pages/Login.tsx` — email/password form; on success store token + redirect to the role's dashboard; handle loading + error (bad credentials)"
+- **AI response summary:** A Login page with controlled email/password inputs (useState), a submit handler that calls `useAuth().login(email, password)`, shows an "Invalid email or password." error on the API's 401, disables the button + shows "Signing in…" while submitting, and on success `navigate('/')` (the router routes each role to its dashboard). Reuses `Card` + theme tokens (small inline styles for the form). Token storage happens inside `login()` in AuthContext.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "Login is a controlled form: React holds email/password in state. On submit I call `login()` from AuthContext (which stores the token + sets the user). I show a loading state and a bad-credentials error, and on success navigate to `/` where the router sends me to my role's dashboard."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**
