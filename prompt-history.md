@@ -155,6 +155,20 @@
 
 ---
 
+### [2026-08-31] Components — ProtectedRoute
+- **Prompt used:** *(roughly)* "implement `client/src/components/ProtectedRoute.tsx` — redirect unauthenticated users to /login; show a loading state while refreshMe resolves"
+- **AI response summary:** A guard component using `useAuth()`: while `isLoading` (the on-load /me check) it renders a themed "Loading…" placeholder; once resolved, no `user` → `<Navigate to="/login" replace />`; otherwise it renders its `children`. The isLoading branch is what stops a logged-in user being bounced to /login on a refresh before /me resolves.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "ProtectedRoute wraps any page that needs login. It waits for isLoading first (so a refresh doesn't wrongly redirect), then either sends me to /login if I'm not logged in or shows the page. `replace` so Back doesn't return to the guarded page."
+
+---
+
+### [2026-08-31] Components — RoleGuard (UI-only, rule #9)
+- **Prompt used:** *(roughly)* "implement `client/src/components/RoleGuard.tsx` — UI-only gate that hides/blocks children not in an allow-set of roles; comment that it's cosmetic only, the server re-checks every rule (rule #9)"
+- **AI response summary:** A small component `RoleGuard({ allow, children, fallback })` that reads `role` from `useAuth` and renders `children` only if `role` is in the `allow` array, otherwise renders `fallback` (default null = hidden). A prominent comment states it is COSMETIC ONLY — a UX convenience so users don't see controls they can't use — and that the server re-enforces every rule via authenticate + roleGuard (rule #9).
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "RoleGuard just hides UI I'm not allowed to use (e.g. an admin-only button). It's not security — the backend still checks every request. I pass allow={['ADMIN']} and the children only show for admins."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**
