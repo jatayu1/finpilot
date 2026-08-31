@@ -64,3 +64,10 @@ export function isPositive(a: string): boolean {
 export function equals(a: string, b: string): boolean {
   return toPaise(a) === toPaise(b);
 }
+
+// Validate that an amount is numeric with at most 2 decimal places. Throws ValidationError
+// (→ 400) if not. Exposed for DTO validation (a custom class-validator rule wraps this).
+// Delegates to the same parse used everywhere, so the rule can never drift out of sync.
+export function assertMax2Decimals(amount: string | number): void {
+  toPaise(amount);
+}
