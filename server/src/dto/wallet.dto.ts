@@ -1,6 +1,7 @@
 import { IsString, IsNotEmpty, IsEnum, IsOptional, MaxLength, Matches } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { WalletType } from '../entities/Wallet';
+import { IsMoney } from '../common/isMoney';
 
 // Trim + uppercase a currency code so 'inr' and ' INR ' both become 'INR'.
 const normalizeCurrency = ({ value }: { value: unknown }) =>
@@ -39,4 +40,13 @@ export class UpdateWalletDto {
   @Transform(normalizeCurrency)
   @Matches(/^[A-Z]{3}$/, { message: 'currency must be a 3-letter ISO code (e.g. INR, USD).' })
   currency?: string;
+}
+
+// Reconcile a wallet to a target balance. The server computes the signed delta (target − current)
+// and posts an ADJUSTMENT — so this is NOT a transaction amount, and it MAY be negative (e.g.
+// reconciling to an overdrawn balance).
+export class AdjustWalletDto {
+  @Transform(({ value }) => (typeof value === 'number' ? value.toString() : value))
+  @IsMoney({ message: 'targetBalance must be a number with at most 2 decimal places.' })
+  targetBalance!: string;
 }
