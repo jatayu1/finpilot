@@ -5,13 +5,16 @@ import {
   IsOptional,
   IsUUID,
   MaxLength,
+  IsInt,
+  Min,
+  Max,
   Validate,
   ValidatorConstraint,
   ValidatorConstraintInterface,
   ValidationArguments,
   isUUID,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { TransactionType } from '../entities/Transaction';
 import { IsMoney } from '../common/isMoney';
 import { isPositive } from '../utils/money';
@@ -103,4 +106,52 @@ export class CreateTransactionDto {
 
   @Validate(NotFutureDateConstraint)
   occurredAt!: string;
+}
+
+// The editable subset of a transaction. NOTE: `type`, `walletId`, and `toWalletId` are NOT here —
+// changing a transaction's type or wallet would mean re-working balances, so it isn't allowed via
+// update (a mistaken transaction is deleted and re-created instead). The amount-sign rule (#8) still
+// applies, but it depends on the existing row's type, so the SERVICE enforces it (this DTO has no
+// `type` to check against).
+export class UpdateTransactionDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'number' ? value.toString() : value))
+  @IsMoney({ message: 'amount must be a number with at most 2 decimal places.' })
+  amount?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'title cannot be empty.' })
+  @MaxLength(120, { message: 'title is too long (max 120 characters).' })
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000, { message: 'note is too long (max 1000 characters).' })
+  note?: string;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: 'categoryId must be a valid category id.' })
+  categoryId?: string;
+
+  @IsOptional()
+  @Validate(NotFutureDateConstraint)
+  occurredAt?: string;
+}
+
+// Query params for listing transactions. STUB for M2 — pagination only. The full search/filter
+// surface (type, category, wallet, date range, text search) is built in M3.
+export class TransactionQueryDto {
+  @IsOptional()
+  @Type(() => Number) // query params arrive as strings; coerce to number before validating
+  @IsInt({ message: 'page must be an integer.' })
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'pageSize must be an integer.' })
+  @Min(1)
+  @Max(100)
+  pageSize?: number;
 }
