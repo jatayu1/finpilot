@@ -1,0 +1,66 @@
+import { ValidationError } from '../common/AppError';
+
+/**
+ * money.ts — decimal-safe money arithmetic (rule #5).
+ *
+ * WHY THIS EXISTS (the viva trap): JavaScript numbers are IEEE-754 floats, so
+ *     0.1 + 0.2 === 0.30000000000000004   // NOT 0.3
+ * Doing money math with raw `+` / `-` therefore drifts by tiny fractions and, across many
+ * transactions, produces WRONG balances. So no business logic touches money as a float.
+ *
+ * HOW: money is passed around as a fixed 2-decimal STRING (e.g. "123.45" — which is also how
+ * Postgres numeric(14,2) is returned). Internally we convert to an exact integer number of
+ * PAISE using BigInt (integer math only — zero floats), compute, then format back to a string.
+ */
+
+const SCALE = 2; // numeric(_, 2) → 2 decimal places (paise)
+
+// Parse a money string/number into exact integer paise (BigInt). Validates: numeric, ≤ 2 dp.
+function toPaise(value: string | number): bigint {
+  const str = typeof value === 'number' ? value.toString() : value.trim();
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(str); // sign, whole, optional .decimals(1-2)
+  if (!match) {
+    throw new ValidationError(
+      `Invalid money amount: "${value}" — must be a number with at most 2 decimal places.`,
+    );
+  }
+  const [, sign, whole, frac = ''] = match;
+  const paise = BigInt(whole) * 100n + BigInt(frac.padEnd(SCALE, '0'));
+  return sign === '-' ? -paise : paise;
+}
+
+// Format exact integer paise (BigInt) back to a fixed 2-decimal string, e.g. 12345n → "123.45".
+function fromPaise(paise: bigint): string {
+  const negative = paise < 0n;
+  const abs = negative ? -paise : paise;
+  const whole = abs / 100n;
+  const frac = (abs % 100n).toString().padStart(SCALE, '0');
+  return `${negative ? '-' : ''}${whole}.${frac}`;
+}
+
+// ---- public helpers (all take/return decimal strings) ----
+
+// Validate + normalize a client amount to a numeric(14,2) string, e.g. 5 → "5.00", "5.5" → "5.50".
+export function toStored(input: string | number): string {
+  return fromPaise(toPaise(input));
+}
+
+export function add(a: string, b: string): string {
+  return fromPaise(toPaise(a) + toPaise(b));
+}
+
+export function subtract(a: string, b: string): string {
+  return fromPaise(toPaise(a) - toPaise(b));
+}
+
+export function negate(a: string): string {
+  return fromPaise(-toPaise(a));
+}
+
+export function isPositive(a: string): boolean {
+  return toPaise(a) > 0n;
+}
+
+export function equals(a: string, b: string): boolean {
+  return toPaise(a) === toPaise(b);
+}
