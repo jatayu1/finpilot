@@ -26,10 +26,10 @@ How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Exa
 | Component / Module | Weight | AI-assisted? (N / Partial / Full) | Declared % |
 |--------------------|:------:|:---------------------------------:|:----------:|
 | Components (`/components`) | 10 | Partial — theme (`index.css`) + `Card` + `ProtectedRoute` + `RoleGuard` AI-provided; more components hand-written later | 2.5 |
-| Pages (`/pages`) | 15 | Partial — `Login` + `Register` AI-provided; other pages hand-written | 2.0 |
+| Pages (`/pages`) | 15 | Partial — `Login` + `Register` + the 3 dashboard placeholders (Member/Advisor/Admin, trivial) AI-provided; other pages hand-written | 2.0 |
 | Services (`/services/api`) | 5 | Partial — axios instance + auth interceptors (attach token; 401→login) AI-provided; feature API calls added later | 1.5 |
 | Context / Hooks (`/context`, `/hooks`) | 5 | Partial — `AuthContext` (token+user state, login/register/logout/refreshMe, /me hydration) AI-provided | 2.0 |
-| Main setup (`App`, `main`) | 5 | Partial — App layout shell + health panel AI-provided (main.tsx routing added later) | 2.0 |
+| Main setup (`App`, `main`) | 5 | Partial — `App` router (routes + RoleHome + guards) + `main` providers (BrowserRouter/AuthProvider) AI-provided | 2.5 |
 
 ### Backend (Express + TypeORM — 50%)
 
@@ -54,7 +54,7 @@ How the math works: a component's `Declared %` is `Weight × (AI fraction)`. Exa
 
 ### Total
 
-**Actual code AI usage so far = 28.4%** — Database Config (6.0) + App & Server Setup (4.0) + Routes (health + aggregator + auth, 1.5) + Frontend Services (axios + interceptors, 1.5) + Main setup (App shell + health panel, 2.0) + Components (theme + Card + ProtectedRoute + RoleGuard, 2.5) + Context/Hooks (AuthContext, 2.0) + Pages (Login + Register, 2.0) + Entities (`User`, 1.0) + Middlewares (`validate` + `authenticate` + `roleGuard`, 3.0) + Services (auth.service complete — register/login/logout/me + helpers, 0.9) + Controllers (auth, 1.0) + Utils (seed, 1.0). Recomputed as each component is built; must stay under ~30%.
+**Actual code AI usage so far = 28.9%** — Database Config (6.0) + App & Server Setup (4.0) + Routes (health + aggregator + auth, 1.5) + Frontend Services (axios + interceptors, 1.5) + Main setup (App router + main providers, 2.5) + Components (theme + Card + ProtectedRoute + RoleGuard, 2.5) + Context/Hooks (AuthContext, 2.0) + Pages (Login + Register, 2.0) + Entities (`User`, 1.0) + Middlewares (`validate` + `authenticate` + `roleGuard`, 3.0) + Services (auth.service complete — register/login/logout/me + helpers, 0.9) + Controllers (auth, 1.0) + Utils (seed, 1.0). Recomputed as each component is built; must stay under ~30%.
 
 **Guiding principle:** I hand-write the business logic and security myself — backend Services, the `authenticate` + allow-set `roleGuard` middlewares, `utils/money.ts`, and the frontend auth logic. AI help is honest and safe for boilerplate: repetitive UI markup, axios calls, route wiring, and TypeORM/DB config (the college allows official docs for config).
 

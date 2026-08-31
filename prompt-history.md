@@ -183,6 +183,34 @@
 
 ---
 
+### [2026-08-31] Pages — MemberDashboard (placeholder)
+- **Prompt used:** *(roughly)* "implement `client/src/pages/MemberDashboard.tsx` — empty placeholder dashboard for MEMBER"
+- **AI response summary:** A minimal placeholder page: the app shell + a `Card` ("Member dashboard") showing "Signed in as {email}" and a Log out button (`useAuth`). No feature content yet (real member features arrive in M4). Trivial — no meaningful AI logic, so the Pages % is left unchanged (2.0).
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "The member landing page after login. For now it just confirms who's signed in and offers logout; the real dashboard (wallets, transactions, summary) comes in M4."
+
+---
+
+### [2026-08-31] Pages — AdvisorDashboard (placeholder)
+- **Prompt used:** *(roughly)* "implement `client/src/pages/AdvisorDashboard.tsx` — empty placeholder dashboard for ADVISOR"
+- **AI response summary:** Identical to MemberDashboard, retitled "Advisor dashboard" (real advisor tools come in M5+). Trivial placeholder — Pages % unchanged (2.0).
+- **Your understanding / modification:** *(in my own words — fill this in)* — same idea as MemberDashboard: the advisor's landing page after login; real content in M5+.
+
+---
+
+### [2026-08-31] Pages — AdminDashboard (placeholder)
+- **Prompt used:** *(roughly)* "implement `client/src/pages/AdminDashboard.tsx` — empty placeholder dashboard for ADMIN"
+- **AI response summary:** Identical to the other dashboards, retitled "Admin dashboard" (real admin tools come in M5/M9). Trivial placeholder — Pages % unchanged (2.0).
+- **Your understanding / modification:** *(in my own words — fill this in)* — same idea as the Member/Advisor placeholders: the admin's landing page after login; real content in M5/M9.
+
+---
+
+### [2026-08-31] Main setup — router (App.tsx) + main.tsx providers
+- **Prompt used:** *(roughly)* "implement the router (App.tsx) — public /login + /register; protected role-routed dashboards; post-login redirect sending each role to its own dashboard"
+- **AI response summary:** Rewrote `App.tsx` from the M0 health panel into a `<Routes>` table: public `/login` + `/register`; `/` → `<RoleHome>` (redirects by role) inside ProtectedRoute; `/member`/`/advisor`/`/admin` each wrapped in ProtectedRoute + RoleGuard (UI convenience — server still enforces) with a wrong-role fallback that redirects home; a `*` catch-all → `/`. Also wrapped `main.tsx` in `<BrowserRouter><AuthProvider>` so routing + auth work app-wide.
+- **Your understanding / modification:** *(in my own words — fill this in)* — e.g. "App.tsx is now my route map: /login and /register are public; the dashboards sit behind ProtectedRoute; RoleHome sends each role to its own dashboard after login. main.tsx wraps everything in BrowserRouter (routing) and AuthProvider (auth context)."
+
+---
+
 ### [YYYY-MM-DD] «Module/Feature» — «title»
 - **Prompt used:**
 - **AI response summary:**

@@ -1,69 +1,74 @@
-import { useEffect, useState } from 'react';
-import api from './services/api';
-import { Card } from './components/Card';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { useAuth } from './context/AuthContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { RoleGuard } from './components/RoleGuard';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import MemberDashboard from './pages/MemberDashboard';
+import AdvisorDashboard from './pages/AdvisorDashboard';
+import AdminDashboard from './pages/AdminDashboard';
 
-// M0 end-to-end proof: the app shell + a panel that calls GET /api/health.
-// The theme (index.css tokens) and this layout are the reusable base for the real UI.
-
-type Health =
-  | { state: 'loading' }
-  | { state: 'ok'; time: string }
-  | { state: 'error'; message: string };
-
-function HealthPanel() {
-  const [health, setHealth] = useState<Health>({ state: 'loading' });
-
-  useEffect(() => {
-    // The API returns the standard envelope { success, data: { status, time } },
-    // and axios wraps that in res.data — so the payload we want is res.data.data.
-    api
-      .get('/health')
-      .then((res) => setHealth({ state: 'ok', time: res.data.data.time }))
-      .catch((err) =>
-        setHealth({ state: 'error', message: err?.message ?? 'Could not reach the API' }),
-      );
-  }, []);
-
-  return (
-    <Card title="Backend health">
-      {health.state === 'loading' && (
-        <span className="badge badge-muted">
-          <span className="dot" /> Checking…
-        </span>
-      )}
-      {health.state === 'ok' && (
-        <>
-          <span className="badge badge-success">
-            <span className="dot" /> API is up
-          </span>
-          <p className="muted" style={{ marginTop: 'var(--space-3)' }}>
-            Server responded at {new Date(health.time).toLocaleString()}.
-          </p>
-        </>
-      )}
-      {health.state === 'error' && (
-        <>
-          <span className="badge badge-danger">
-            <span className="dot" /> API unreachable
-          </span>
-          <p className="muted" style={{ marginTop: 'var(--space-3)' }}>{health.message}</p>
-        </>
-      )}
-    </Card>
-  );
+// '/' → the current role's own dashboard. This is where Login/Register's navigate('/') lands.
+// It runs inside ProtectedRoute, so a user is guaranteed to exist by the time this renders.
+function RoleHome() {
+  const { role } = useAuth();
+  if (role === 'ADMIN') return <Navigate to="/admin" replace />;
+  if (role === 'ADVISOR') return <Navigate to="/advisor" replace />;
+  return <Navigate to="/member" replace />;
 }
 
 export default function App() {
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="app-brand">
-          Fin<span>Pilot</span>
-        </div>
-      </header>
-      <main className="app-main">
-        <HealthPanel />
-      </main>
-    </div>
+    <Routes>
+      {/* Public */}
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+
+      {/* Post-login redirect: '/' sends each role to its own dashboard */}
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <RoleHome />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Protected + role-routed dashboards. RoleGuard here is a UI convenience (the SERVER
+          enforces every real action — rule #9); a wrong-role visit redirects home. */}
+      <Route
+        path="/member"
+        element={
+          <ProtectedRoute>
+            <RoleGuard allow={['MEMBER']} fallback={<Navigate to="/" replace />}>
+              <MemberDashboard />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/advisor"
+        element={
+          <ProtectedRoute>
+            <RoleGuard allow={['ADVISOR']} fallback={<Navigate to="/" replace />}>
+              <AdvisorDashboard />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute>
+            <RoleGuard allow={['ADMIN']} fallback={<Navigate to="/" replace />}>
+              <AdminDashboard />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Unknown path → home (redirects to the right dashboard, or /login if not signed in). */}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
