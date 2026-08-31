@@ -1,6 +1,7 @@
 import {
   Entity,
   Index,
+  Check,
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
@@ -21,7 +22,6 @@ export enum TransactionType {
 }
 
 // The core entity: one recorded money movement in a member's ledger.
-// NOTE: the amount>0 (except ADJUSTMENT) CHECK constraint is added in the next step.
 @Entity('transactions')
 // Indexes for search surface #1 (rule #10). (userId, occurredAt) is composite: it serves the
 // main "my transactions, newest first" query AND (via its leftmost column) any filter by userId.
@@ -29,6 +29,10 @@ export enum TransactionType {
 @Index(['userId', 'occurredAt'])
 @Index(['walletId'])
 @Index(['categoryId'])
+// DB-level guarantee (rule #8 / BR-1): only an ADJUSTMENT may be signed/zero; every other type
+// must have a positive amount. A backstop behind the DTO validation — the rule holds even if a
+// bug ever bypasses the service.
+@Check(`"type" = 'ADJUSTMENT' OR "amount" > 0`)
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
