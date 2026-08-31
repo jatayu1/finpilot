@@ -1,5 +1,6 @@
 import {
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
@@ -20,9 +21,14 @@ export enum TransactionType {
 }
 
 // The core entity: one recorded money movement in a member's ledger.
-// NOTE: the @ManyToOne relations + onDelete rules, the @Index-es, and the amount>0 CHECK
-// constraint are added in the next steps — this file is the field/column shape only.
+// NOTE: the amount>0 (except ADJUSTMENT) CHECK constraint is added in the next step.
 @Entity('transactions')
+// Indexes for search surface #1 (rule #10). (userId, occurredAt) is composite: it serves the
+// main "my transactions, newest first" query AND (via its leftmost column) any filter by userId.
+// The single-column indexes speed up "transactions for this wallet/category" and the FK checks.
+@Index(['userId', 'occurredAt'])
+@Index(['walletId'])
+@Index(['categoryId'])
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
