@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img">
+  <defs>
+    <linearGradient id="goal-target" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f2e8"/>
+      <stop offset="1" stop-color="#dff5ee"/>
+    </linearGradient>
+    <linearGradient id="goal-arrow" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#3f8779"/>
+      <stop offset="1" stop-color="#b6f36b"/>
+    </linearGradient>
+    <filter id="goal-shadow" x="-35%" y="-35%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="14" stdDeviation="11" flood-color="#082f2a" flood-opacity=".2"/>
+    </filter>
+  </defs>
+  <path d="M77 247c14-79 68-153 146-185 102-42 238-6 306 74 57 67 32 144-39 173-74 30-151-5-230 10-76 14-166 4-183-72z" fill="#74c7b7" opacity=".18"/>
+  <g filter="url(#goal-shadow)">
+    <circle cx="233" cy="188" r="115" fill="url(#goal-target)" stroke="#123c36" stroke-width="8"/>
+    <circle cx="233" cy="188" r="80" fill="#ff7b7b" stroke="#123c36" stroke-width="8"/>
+    <circle cx="233" cy="188" r="45" fill="#f7f2e8" stroke="#123c36" stroke-width="8"/>
+    <circle cx="233" cy="188" r="16" fill="#ffbd59" stroke="#123c36" stroke-width="7"/>
+  </g>
+  <g fill="none" stroke="url(#goal-arrow)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" filter="url(#goal-shadow)">
+    <path d="m231 187 117-79 51 24 80-67"/>
+    <path d="m443 64 38-1-2 39"/>
+  </g>
+  <g filter="url(#goal-shadow)">
+    <path d="M397 291h139" stroke="#123c36" stroke-width="8" stroke-linecap="round"/>
+    <rect x="408" y="234" width="33" height="57" rx="7" fill="#82cbbd" stroke="#123c36" stroke-width="7"/>
+    <rect x="452" y="199" width="33" height="92" rx="7" fill="#ffbd59" stroke="#123c36" stroke-width="7"/>
+    <rect x="496" y="158" width="33" height="133" rx="7" fill="#b6f36b" stroke="#123c36" stroke-width="7"/>
+  </g>
+  <path d="m106 84 8 15 16 8-16 8-8 16-8-16-16-8 16-8z" fill="#ffbd59" stroke="#123c36" stroke-width="5" stroke-linejoin="round"/>
+</svg>

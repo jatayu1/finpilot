@@ -31,7 +31,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true); // true until the initial /me check finishes
+  const [isLoading, setIsLoading] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
 
   // Fetch the current user from the API (on load, and reusable after profile changes).
   async function refreshMe() {
@@ -61,17 +61,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // app can render (ProtectedRoute waits on isLoading to avoid flashing /login on a refresh).
   useEffect(() => {
     const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
-    refreshMe()
-      .catch(() => {
-        // Token invalid/expired → clear it (the response interceptor also handles a 401).
-        localStorage.removeItem(TOKEN_KEY);
-        setUser(null);
-      })
-      .finally(() => setIsLoading(false));
+    if (!token) return;
+    const timer = window.setTimeout(() => {
+      refreshMe()
+        .catch(() => {
+          // Token invalid/expired → clear it (the response interceptor also handles a 401).
+          localStorage.removeItem(TOKEN_KEY);
+          setUser(null);
+        })
+        .finally(() => setIsLoading(false));
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const role = user?.role ?? null;

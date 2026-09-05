@@ -8,14 +8,18 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "seed": "ts-node src/utils/seed.ts",
-    "test": "jest"
+    "seed:verify": "ts-node src/utils/verifySeed.ts",
+    "test": "jest",
+    "lint": "eslint src test",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\""
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "bcryptjs": "^3.0.3",
+    "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cors": "^2.8.6",
@@ -28,7 +32,8 @@
     "typeorm": "^1.0.0"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^2.4.6",
+    "@eslint/js": "^10.0.1",
+    "@types/bcrypt": "^6.0.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
@@ -36,11 +41,15 @@
     "@types/multer": "^2.2.0",
     "@types/node": "^26.1.0",
     "@types/supertest": "^7.2.1",
+    "eslint": "^10.9.1",
+    "globals": "^17.12.0",
     "jest": "^30.5.0",
     "nodemon": "^3.1.14",
+    "prettier": "^3.9.6",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.12",
     "ts-node": "^10.9.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.69.0"
   }
 }

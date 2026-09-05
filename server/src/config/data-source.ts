@@ -5,6 +5,16 @@ import { User } from '../entities/User';
 import { Category } from '../entities/Category';
 import { Wallet } from '../entities/Wallet';
 import { Transaction } from '../entities/Transaction';
+import { Budget } from '../entities/Budget';
+import { Goal } from '../entities/Goal';
+import { AdvisorApplication } from '../entities/AdvisorApplication';
+import { AdvisorProfile } from '../entities/AdvisorProfile';
+import { Service } from '../entities/Service';
+import { Engagement } from '../entities/Engagement';
+import { Payment } from '../entities/Payment';
+import { Recommendation } from '../entities/Recommendation';
+import { Review } from '../entities/Review';
+import { Report } from '../entities/Report';
 
 // The single database connection for the whole app.
 // Services get their repositories (table read/write helpers) from this.
@@ -19,5 +29,20 @@ export const AppDataSource = new DataSource({
 
   logging: env.nodeEnv === 'development', // print the SQL it runs (useful while learning)
 
-  entities: [User, Category, Wallet, Transaction], // I add each entity class here as I build it
+  entities: [
+    User,
+    Category,
+    Wallet,
+    Transaction,
+    Budget,
+    Goal,
+    AdvisorApplication,
+    AdvisorProfile,
+    Service,
+    Engagement,
+    Payment,
+    Recommendation,
+    Review,
+    Report,
+  ],
 });

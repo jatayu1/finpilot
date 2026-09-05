@@ -14,6 +14,16 @@ import { ValidationError } from '../common/AppError';
  */
 
 const SCALE = 2; // numeric(_, 2) → 2 decimal places (paise)
+// numeric(14,2) has at most 12 whole-number digits plus two fractional digits.
+// Enforcing that boundary here turns oversized input into a normal validation error instead
+// of allowing PostgreSQL to raise a numeric overflow that would surface as a 500.
+const MAX_PAISE = 99_999_999_999_999n;
+
+function assertFitsNumeric14_2(paise: bigint): void {
+  if (paise > MAX_PAISE || paise < -MAX_PAISE) {
+    throw new ValidationError('Money amount is outside the supported numeric(14,2) range.');
+  }
+}
 
 // Parse a money string/number into exact integer paise (BigInt). Validates: numeric, ≤ 2 dp.
 function toPaise(value: string | number): bigint {
@@ -26,11 +36,14 @@ function toPaise(value: string | number): bigint {
   }
   const [, sign, whole, frac = ''] = match;
   const paise = BigInt(whole) * 100n + BigInt(frac.padEnd(SCALE, '0'));
-  return sign === '-' ? -paise : paise;
+  const signed = sign === '-' ? -paise : paise;
+  assertFitsNumeric14_2(signed);
+  return signed;
 }
 
 // Format exact integer paise (BigInt) back to a fixed 2-decimal string, e.g. 12345n → "123.45".
 function fromPaise(paise: bigint): string {
+  assertFitsNumeric14_2(paise);
   const negative = paise < 0n;
   const abs = negative ? -paise : paise;
   const whole = abs / 100n;

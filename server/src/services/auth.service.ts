@@ -1,13 +1,19 @@
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { AppDataSource } from '../config/data-source';
 import { User, UserRole, UserStatus } from '../entities/User';
+import { AdvisorProfile } from '../entities/AdvisorProfile';
 import { env } from '../config/env';
 import { ConflictError, UnauthenticatedError } from '../common/AppError';
 
 // The User table's read/write helper. A function (not a top-level const) so it's
 // resolved lazily — after AppDataSource.initialize() has run in server.ts.
 const userRepo = () => AppDataSource.getRepository(User);
+
+function postgresCode(error: unknown): string | undefined {
+  const candidate = error as { code?: string; driverError?: { code?: string } };
+  return candidate.code ?? candidate.driverError?.code;
+}
 
 // What register accepts (already checked by RegisterDto at the route boundary).
 interface RegisterInput {
@@ -51,9 +57,7 @@ function signToken(user: User): string {
 }
 
 // Register a brand-new MEMBER and return the safe user + a JWT.
-export async function register(
-  input: RegisterInput,
-): Promise<{ user: PublicUser; token: string }> {
+export async function register(input: RegisterInput): Promise<{ user: PublicUser; token: string }> {
   const email = input.email.trim().toLowerCase();
 
   // Friendly duplicate check (the DB's unique index on email is the final backstop).
@@ -74,7 +78,16 @@ export async function register(
     role: UserRole.MEMBER,
     status: UserStatus.ACTIVE,
   });
-  await userRepo().save(user);
+  try {
+    await userRepo().save(user);
+  } catch (error) {
+    // The friendly lookup above can race with another registration. The database's unique
+    // constraint is authoritative, so translate its violation into the same public 409.
+    if (postgresCode(error) === '23505') {
+      throw new ConflictError('An account with this email already exists.');
+    }
+    throw error;
+  }
 
   return { user: toPublicUser(user), token: signToken(user) };
 }
@@ -86,9 +99,7 @@ interface LoginInput {
 }
 
 // Verify credentials and return the safe user + a fresh JWT.
-export async function login(
-  input: LoginInput,
-): Promise<{ user: PublicUser; token: string }> {
+export async function login(input: LoginInput): Promise<{ user: PublicUser; token: string }> {
   const email = input.email.trim().toLowerCase();
 
   const user = await userRepo().findOne({ where: { email } });
@@ -110,11 +121,9 @@ export function logout(): { message: string } {
 }
 
 // Return the current user's public profile (for the frontend to hydrate on load).
-// `hasAdvisorProfile` is scaffolded as false until M5 computes it from a real
-// AdvisorProfile lookup; the frontend uses it to decide whether to show advisor UI.
-export async function me(
-  userId: string,
-): Promise<PublicUser & { hasAdvisorProfile: boolean }> {
+// M5 computes hasAdvisorProfile from the real 1:1 row; the frontend uses it to reveal
+// provider navigation immediately after approval, without requiring another login.
+export async function me(userId: string): Promise<PublicUser & { hasAdvisorProfile: boolean }> {
   const user = await userRepo().findOne({ where: { id: userId } });
 
   // Defensive: authenticate() normally guarantees the user exists, so this only fires
@@ -123,5 +132,8 @@ export async function me(
     throw new UnauthenticatedError('Your account no longer exists.');
   }
 
-  return { ...toPublicUser(user), hasAdvisorProfile: false };
+  const hasAdvisorProfile = await AppDataSource.getRepository(AdvisorProfile).exists({
+    where: { userId },
+  });
+  return { ...toPublicUser(user), hasAdvisorProfile };
 }

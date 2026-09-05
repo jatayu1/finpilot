@@ -41,6 +41,11 @@ async function loadOwned(ownerId: string, id: string): Promise<Wallet> {
   return wallet;
 }
 
+function postgresCode(error: unknown): string | undefined {
+  const candidate = error as { code?: string; driverError?: { code?: string } };
+  return candidate.code ?? candidate.driverError?.code;
+}
+
 // GET /wallets — the owner's wallets, each carrying its balance. That balance is the MAINTAINED
 // `balance` column: transaction.service keeps it correct inside DB transactions on every create/edit/
 // delete (rule #4). We read it here rather than re-summing per request; the standalone computeBalance
@@ -58,11 +63,50 @@ export async function getForOwner(ownerId: string, id: string): Promise<PublicWa
   return toPublicWallet(await loadOwned(ownerId, id));
 }
 
+/**
+ * Independently derive a wallet balance from its ledger rows. Normal reads use the maintained
+ * column for speed; this function is the reconciliation/proof path for BR-2 and tests.
+ */
+export async function computeBalance(ownerId: string, walletId: string): Promise<string> {
+  await loadOwned(ownerId, walletId);
+  const transactions = await transactionRepo().find({
+    where: [
+      { userId: ownerId, walletId },
+      { userId: ownerId, toWalletId: walletId },
+    ],
+  });
+
+  let balance = '0.00';
+  for (const transaction of transactions) {
+    if (transaction.walletId === walletId) {
+      switch (transaction.type) {
+        case TransactionType.INCOME:
+        case TransactionType.ADJUSTMENT:
+          balance = add(balance, transaction.amount);
+          break;
+        case TransactionType.EXPENSE:
+        case TransactionType.TRANSFER:
+          balance = subtract(balance, transaction.amount);
+          break;
+      }
+    }
+    if (transaction.type === TransactionType.TRANSFER && transaction.toWalletId === walletId) {
+      balance = add(balance, transaction.amount);
+    }
+  }
+  return balance;
+}
+
+export async function balanceMatchesLedger(ownerId: string, walletId: string): Promise<boolean> {
+  const wallet = await loadOwned(ownerId, walletId);
+  return equals(wallet.balance, await computeBalance(ownerId, walletId));
+}
+
 // POST /wallets — create a wallet owned by this member. Balance starts at 0.
 export async function create(ownerId: string, dto: CreateWalletDto): Promise<PublicWallet> {
   const wallet = walletRepo().create({
     userId: ownerId,
-    name: dto.name,
+    name: dto.name.trim(),
     type: dto.type,
     currency: dto.currency,
     balance: '0.00', // starts at 0 — SYSTEM-set, never from the client (rule #4/BR-2)
@@ -77,17 +121,18 @@ export async function update(
   id: string,
   dto: UpdateWalletDto,
 ): Promise<PublicWallet> {
-  const wallet = await loadOwned(ownerId, id);
+  // Update only descriptive columns. Saving a stale full Wallet could overwrite a balance that a
+  // concurrent ledger transaction just maintained, even though this endpoint accepts no balance.
+  const patch: Partial<Pick<Wallet, 'name' | 'type' | 'currency'>> = {};
+  if (dto.name !== undefined) patch.name = dto.name.trim();
+  if (dto.type !== undefined) patch.type = dto.type;
+  if (dto.currency !== undefined) patch.currency = dto.currency;
 
-  // Only these three are editable. `balance` is DELIBERATELY never assigned here — it's system-
-  // maintained (rule #4), so even if a client smuggled a balance past the DTO whitelist, it could
-  // not change through this path. Balance only moves via transactions / adjust.
-  if (dto.name !== undefined) wallet.name = dto.name;
-  if (dto.type !== undefined) wallet.type = dto.type;
-  if (dto.currency !== undefined) wallet.currency = dto.currency;
-
-  await walletRepo().save(wallet);
-  return toPublicWallet(wallet);
+  if (Object.keys(patch).length > 0) {
+    const result = await walletRepo().update({ id, userId: ownerId }, patch);
+    if (result.affected === 0) throw new NotFoundError('Wallet not found.');
+  }
+  return getForOwner(ownerId, id);
 }
 
 // DELETE /wallets/:id — delete a wallet, but only when it has no transaction history.
@@ -103,7 +148,15 @@ export async function remove(ownerId: string, id: string): Promise<void> {
     throw new ConflictError('This wallet still has transactions and cannot be deleted.');
   }
 
-  await walletRepo().remove(wallet);
+  try {
+    await walletRepo().remove(wallet);
+  } catch (error) {
+    // Close the race between the friendly count and a concurrent transaction insert.
+    if (postgresCode(error) === '23503') {
+      throw new ConflictError('This wallet still has transactions and cannot be deleted.');
+    }
+    throw error;
+  }
 }
 
 // POST /wallets/:id/adjust — reconcile a wallet to a real-world `targetBalance` by posting a signed

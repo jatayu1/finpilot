@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-labelledby="title description">
+  <title id="title">Personal finance cockpit</title>
+  <desc id="description">A wallet, payment card, savings coins, and calculator arranged as a friendly finance toolkit.</desc>
+  <defs>
+    <linearGradient id="wallet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#245f56"/>
+      <stop offset="1" stop-color="#173f39"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dff7ef"/>
+      <stop offset="1" stop-color="#83cdbf"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0b2824" flood-opacity=".2"/>
+    </filter>
+  </defs>
+
+  <g fill="none" stroke="#173f39" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M96 100h42M117 79v42" stroke="#b7f46c" stroke-width="8" opacity=".8"/>
+    <path d="M598 78l25 25M623 78l-25 25" stroke="#f6c967" stroke-width="8" opacity=".9"/>
+    <circle cx="648" cy="206" r="13" fill="#ff7d79" stroke="none"/>
+    <circle cx="76" cy="266" r="9" fill="#dff7ef" stroke="none"/>
+  </g>
+
+  <ellipse cx="362" cy="337" rx="236" ry="28" fill="#11352f" opacity=".16"/>
+
+  <g filter="url(#shadow)" stroke="#173f39" stroke-width="6" stroke-linejoin="round">
+    <g transform="rotate(-8 270 214)">
+      <rect x="148" y="126" width="286" height="190" rx="30" fill="url(#wallet)"/>
+      <path d="M148 166c66 28 163-9 250 12v-20c0-18-14-32-32-32H180c-18 0-32 14-32 32z" fill="#8ccfc2"/>
+      <rect x="329" y="189" width="133" height="78" rx="18" fill="#f7f2e8"/>
+      <circle cx="355" cy="228" r="10" fill="#b7f46c"/>
+      <path d="M177 278h104" stroke="#8ccfc2" stroke-linecap="round"/>
+    </g>
+
+    <g transform="rotate(7 278 99)">
+      <rect x="185" y="64" width="207" height="105" rx="18" fill="#f7f2e8"/>
+      <path d="M208 91h136" stroke="#82cbbd" stroke-width="12"/>
+      <rect x="208" y="119" width="38" height="24" rx="6" fill="#b7f46c"/>
+      <path d="M266 131h91" stroke="#173f39" stroke-width="8"/>
+    </g>
+
+    <g>
+      <rect x="487" y="123" width="116" height="184" rx="22" fill="#f7f2e8"/>
+      <rect x="507" y="146" width="76" height="42" rx="8" fill="url(#mint)"/>
+      <g fill="#82cbbd" stroke-width="4">
+        <rect x="508" y="207" width="18" height="18" rx="4"/>
+        <rect x="536" y="207" width="18" height="18" rx="4"/>
+        <rect x="564" y="207" width="18" height="18" rx="4"/>
+        <rect x="508" y="235" width="18" height="18" rx="4"/>
+        <rect x="536" y="235" width="18" height="18" rx="4"/>
+        <rect x="564" y="235" width="18" height="46" rx="4" fill="#b7f46c"/>
+        <rect x="508" y="263" width="18" height="18" rx="4"/>
+        <rect x="536" y="263" width="18" height="18" rx="4"/>
+      </g>
+    </g>
+
+    <g>
+      <ellipse cx="427" cy="302" rx="53" ry="16" fill="#b7f46c"/>
+      <path d="M374 280v22c0 9 24 16 53 16s53-7 53-16v-22" fill="#8edc6c"/>
+      <ellipse cx="427" cy="280" rx="53" ry="16" fill="#b7f46c"/>
+      <path d="M383 258v22c0 9 20 16 44 16s44-7 44-16v-22" fill="#8edc6c"/>
+      <ellipse cx="427" cy="258" rx="44" ry="15" fill="#b7f46c"/>
+      <path d="M394 237v21c0 8 15 15 33 15s33-7 33-15v-21" fill="#8edc6c"/>
+      <ellipse cx="427" cy="237" rx="33" ry="13" fill="#dff7ef"/>
+      <path d="M427 228v18M418 233h13c8 0 8 9 0 9h-8c-8 0-8 9 0 9h13" stroke-width="4"/>
+    </g>
+  </g>
+</svg>

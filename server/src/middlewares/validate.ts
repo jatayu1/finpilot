@@ -14,7 +14,7 @@ import { ValidationError } from '../common/AppError';
 //   4. on success → hand the cleaned instance to the rest of the request.
 export function validate<T extends object>(
   DtoClass: ClassConstructor<T>,
-  source: 'body' | 'query' = 'body',
+  source: 'body' | 'query' | 'params' = 'body',
 ): RequestHandler {
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
@@ -27,12 +27,19 @@ export function validate<T extends object>(
         throw new ValidationError(messages.join(' '));
       }
 
-      // Pass the cleaned/normalized data downstream. req.body is writable; req.query in
-      // Express 5 is a read-only getter, so mutate its object in place instead of reassigning.
+      // Pass the cleaned/normalized data downstream. In Express 5 `req.query` is a getter that
+      // reparses the URL; mutating one returned object is lost on the next access. Shadow that
+      // prototype getter on this request with the validated DTO instance instead.
       if (source === 'body') {
         req.body = instance;
+      } else if (source === 'query') {
+        Object.defineProperty(req, 'query', {
+          value: instance,
+          configurable: true,
+          enumerable: true,
+        });
       } else {
-        Object.assign(req.query, instance);
+        Object.assign(req.params, instance);
       }
 
       next();

@@ -8,6 +8,8 @@ import {
   IsInt,
   Min,
   Max,
+  IsIn,
+  ValidateIf,
   Validate,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -71,6 +73,18 @@ class NotFutureDateConstraint implements ValidatorConstraintInterface {
   }
 }
 
+@ValidatorConstraint({ name: 'validCalendarDate', async: false })
+class ValidCalendarDateConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+  defaultMessage(): string {
+    return 'must be a valid date in YYYY-MM-DD format.';
+  }
+}
+
 // ---- the DTO ----
 // NOTE: no `userId` here — the server sets ownership from req.user (whitelist drops any it's sent).
 export class CreateTransactionDto {
@@ -108,12 +122,14 @@ export class CreateTransactionDto {
   occurredAt!: string;
 }
 
-// The editable subset of a transaction. NOTE: `type`, `walletId`, and `toWalletId` are NOT here —
-// changing a transaction's type or wallet would mean re-working balances, so it isn't allowed via
-// update (a mistaken transaction is deleted and re-created instead). The amount-sign rule (#8) still
-// applies, but it depends on the existing row's type, so the SERVICE enforces it (this DTO has no
-// `type` to check against).
+// A partial transaction edit. The service first reverses the old row, merges this patch, validates
+// the complete new shape (including transfer wallets), and then applies the new effect atomically.
+// Cross-field rules that depend on omitted values therefore belong in the service, not this DTO.
 export class UpdateTransactionDto {
+  @IsOptional()
+  @IsEnum(TransactionType, { message: 'type must be INCOME, EXPENSE, TRANSFER or ADJUSTMENT.' })
+  type?: TransactionType;
+
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'number' ? value.toString() : value))
   @IsMoney({ message: 'amount must be a number with at most 2 decimal places.' })
@@ -125,33 +141,84 @@ export class UpdateTransactionDto {
   @MaxLength(120, { message: 'title is too long (max 120 characters).' })
   title?: string;
 
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString()
   @MaxLength(1000, { message: 'note is too long (max 1000 characters).' })
-  note?: string;
+  note?: string | null;
 
   @IsOptional()
+  @IsUUID(undefined, { message: 'walletId must be a valid wallet id.' })
+  walletId?: string;
+
+  // The service validates this against the FINAL transaction type after merging the patch
+  // with the existing row. Explicit null clears a former transfer destination.
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'toWalletId must be a valid wallet id.' })
+  toWalletId?: string | null;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsUUID(undefined, { message: 'categoryId must be a valid category id.' })
-  categoryId?: string;
+  categoryId?: string | null;
 
   @IsOptional()
   @Validate(NotFutureDateConstraint)
   occurredAt?: string;
 }
 
-// Query params for listing transactions. STUB for M2 — pagination only. The full search/filter
-// surface (type, category, wallet, date range, text search) is built in M3.
+// The complete M3 search surface. All sort values are an explicit allow-list so a query value
+// can never be interpolated as a raw SQL column/direction.
 export class TransactionQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120, { message: 'q is too long (max 120 characters).' })
+  q?: string;
+
+  @IsOptional()
+  @IsEnum(TransactionType, { message: 'type must be INCOME, EXPENSE, TRANSFER or ADJUSTMENT.' })
+  type?: TransactionType;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: 'categoryId must be a valid category id.' })
+  categoryId?: string;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: 'walletId must be a valid wallet id.' })
+  walletId?: string;
+
+  @IsOptional()
+  @Validate(ValidCalendarDateConstraint)
+  dateFrom?: string;
+
+  @IsOptional()
+  @Validate(ValidCalendarDateConstraint)
+  dateTo?: string;
+
+  @IsOptional()
+  @IsIn(
+    [
+      'occurredAt:desc',
+      'occurredAt:asc',
+      'amount:desc',
+      'amount:asc',
+      'createdAt:desc',
+      'createdAt:asc',
+      '-occurredAt',
+      'occurredAt',
+    ],
+    { message: 'sort is not supported.' },
+  )
+  sort?: string = 'occurredAt:desc';
+
   @IsOptional()
   @Type(() => Number) // query params arrive as strings; coerce to number before validating
   @IsInt({ message: 'page must be an integer.' })
   @Min(1)
-  page?: number;
+  page?: number = 1;
 
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'pageSize must be an integer.' })
   @Min(1)
   @Max(100)
-  pageSize?: number;
+  pageSize?: number = 20;
 }

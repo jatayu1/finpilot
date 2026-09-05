@@ -1,5 +1,6 @@
 import {
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
@@ -21,6 +22,12 @@ export enum CategoryKind {
 //   • CUSTOM  — owned by one user (userId set): created by that member.
 @Entity('categories')
 @Unique(['userId', 'name', 'kind']) // no duplicate name+kind per owner
+// A normal PostgreSQL unique constraint treats NULLs as distinct. This closes that gap for
+// shared system categories (userId IS NULL), which admins manage later in M9.
+@Index('UQ_categories_system_name_kind', ['name', 'kind'], {
+  unique: true,
+  where: '"userId" IS NULL',
+})
 export class Category {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

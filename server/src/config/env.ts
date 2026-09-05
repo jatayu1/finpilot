@@ -22,6 +22,8 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '1d',
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5176',
   bcryptRounds: Number(process.env.BCRYPT_ROUNDS) || 10,
+  uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
+  receiptMaxBytes: (Number(process.env.RECEIPT_MAX_MB) || 5) * 1024 * 1024,
 
   // Admin seed credentials — used ONLY by `npm run seed`, not for normal server operation,
   // so they're optional here (seed.ts checks they exist before using them).

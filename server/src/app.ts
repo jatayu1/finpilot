@@ -23,6 +23,6 @@ app.use(express.json());
 app.use('/api', apiRoutes);
 
 app.use(notFoundHandler); // no route matched → 404
-app.use(errorHandler);    // any error thrown above → standard error envelope (must be last)
+app.use(errorHandler); // any error thrown above → standard error envelope (must be last)
 
 export default app;

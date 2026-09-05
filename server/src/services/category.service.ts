@@ -2,12 +2,14 @@ import { IsNull } from 'typeorm';
 import { AppDataSource } from '../config/data-source';
 import { Category, CategoryKind } from '../entities/Category';
 import { Transaction } from '../entities/Transaction';
+import { Budget } from '../entities/Budget';
 import { CreateCategoryDto, UpdateCategoryDto } from '../dto/category.dto';
 import { ConflictError, ForbiddenError, NotFoundError } from '../common/AppError';
 
 // Lazy repository accessors — resolved after AppDataSource.initialize() (same pattern as auth.service).
 const categoryRepo = () => AppDataSource.getRepository(Category);
 const transactionRepo = () => AppDataSource.getRepository(Transaction);
+const budgetRepo = () => AppDataSource.getRepository(Budget);
 
 // The shape returned to clients. `isSystem` is DERIVED from userId (no stored flag → one source of
 // truth), and the internal userId column is never leaked.
@@ -57,6 +59,11 @@ async function assertNameFree(
   }
 }
 
+function postgresCode(error: unknown): string | undefined {
+  const candidate = error as { code?: string; driverError?: { code?: string } };
+  return candidate.code ?? candidate.driverError?.code;
+}
+
 // GET /categories — the member's full picker: shared SYSTEM categories + their own CUSTOM ones.
 export async function listForOwner(ownerId: string): Promise<PublicCategory[]> {
   // An array of where-objects is OR'd by TypeORM: userId IS NULL (system) OR userId = ownerId (own).
@@ -70,13 +77,21 @@ export async function listForOwner(ownerId: string): Promise<PublicCategory[]> {
 // POST /categories — create a CUSTOM category owned by this member (isSystem=false is implied by the
 // owner being set). The server assigns userId; the DTO whitelist already dropped any client-sent one.
 export async function create(ownerId: string, dto: CreateCategoryDto): Promise<PublicCategory> {
-  await assertNameFree(ownerId, dto.name, dto.kind);
+  const name = dto.name.trim();
+  await assertNameFree(ownerId, name, dto.kind);
   const category = categoryRepo().create({
     userId: ownerId,
-    name: dto.name,
+    name,
     kind: dto.kind,
   });
-  await categoryRepo().save(category);
+  try {
+    await categoryRepo().save(category);
+  } catch (error) {
+    if (postgresCode(error) === '23505') {
+      throw new ConflictError('You already have a category with this name and kind.');
+    }
+    throw error;
+  }
   return toPublicCategory(category);
 }
 
@@ -88,9 +103,17 @@ export async function update(
   dto: UpdateCategoryDto,
 ): Promise<PublicCategory> {
   const category = await loadOwnedCustom(ownerId, id);
-  await assertNameFree(ownerId, dto.name, category.kind, category.id); // kind fixed → only name moves
-  category.name = dto.name;
-  await categoryRepo().save(category);
+  const name = dto.name.trim();
+  await assertNameFree(ownerId, name, category.kind, category.id); // kind fixed → only name moves
+  category.name = name;
+  try {
+    await categoryRepo().save(category);
+  } catch (error) {
+    if (postgresCode(error) === '23505') {
+      throw new ConflictError('You already have a category with this name and kind.');
+    }
+    throw error;
+  }
   return toPublicCategory(category);
 }
 
@@ -102,9 +125,22 @@ export async function remove(ownerId: string, id: string): Promise<void> {
   // RESTRICT on Transaction.categoryId is the DB backstop; this pre-check turns it into a clean error.
   const inUse = await transactionRepo().count({ where: { categoryId: id } });
   if (inUse > 0) {
-    throw new ConflictError('This category is used by existing transactions and cannot be deleted.');
+    throw new ConflictError(
+      'This category is used by existing transactions and cannot be deleted.',
+    );
   }
-  // TODO(M4): also block deletion when a Budget targets this category (that entity doesn't exist yet).
+  const budgetUse = await budgetRepo().count({ where: { categoryId: id } });
+  if (budgetUse > 0) {
+    throw new ConflictError('This category is used by an existing budget and cannot be deleted.');
+  }
 
-  await categoryRepo().remove(category);
+  try {
+    await categoryRepo().remove(category);
+  } catch (error) {
+    // Close the race between the friendly counts and another request creating a reference.
+    if (postgresCode(error) === '23503') {
+      throw new ConflictError('This category is in use and cannot be deleted.');
+    }
+    throw error;
+  }
 }

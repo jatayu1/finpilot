@@ -9,6 +9,7 @@ const normalizeCurrency = ({ value }: { value: unknown }) =>
 
 // Create a wallet. `balance` is NOT here — it starts at 0 and is system-maintained (rule #4).
 export class CreateWalletDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty({ message: 'Wallet name is required.' })
   @MaxLength(60, { message: 'Wallet name is too long (max 60 characters).' })
@@ -27,6 +28,7 @@ export class CreateWalletDto {
 // never be set through this endpoint. Even if a client sends `balance`, the whitelist drops it.
 export class UpdateWalletDto {
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty({ message: 'Wallet name cannot be empty.' })
   @MaxLength(60, { message: 'Wallet name is too long (max 60 characters).' })

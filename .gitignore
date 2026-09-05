@@ -5,6 +5,9 @@ node_modules/
 dist/
 build/
 
+# Local v1 receipt uploads (runtime data, not source files)
+server/uploads/
+
 # Environment files & secrets — NEVER commit these.
 # (.env.example IS committed, as a template — it has no real secrets.)
 .env
@@ -14,6 +17,9 @@ build/
 # Logs
 *.log
 npm-debug.log*
+
+# Generated college submission package (rebuild from the documented source layout)
+finpilot-v1-submission.zip
 
 # OS / editor junk
 .DS_Store

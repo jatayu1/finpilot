@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" role="img" aria-labelledby="title description">
+  <title id="title">Empty transaction ledger</title>
+  <desc id="description">A friendly ledger page, coin, and pencil ready for the first transaction.</desc>
+  <defs>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="170%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#163f39" flood-opacity=".18"/>
+    </filter>
+  </defs>
+  <ellipse cx="320" cy="250" rx="150" ry="18" fill="#173f39" opacity=".12"/>
+  <circle cx="322" cy="142" r="116" fill="#e8f7f2"/>
+  <g filter="url(#shadow)" stroke="#173f39" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="205" y="61" width="218" height="177" rx="24" fill="#f7f2e8"/>
+    <rect x="239" y="45" width="150" height="42" rx="13" fill="#4c9586"/>
+    <path d="M272 66h84" stroke="#dff7ef"/>
+    <path d="M245 117h116M245 151h92M245 185h72" stroke="#79b8ac"/>
+    <circle cx="377" cy="185" r="15" fill="#b7f46c"/>
+    <path d="m421 205 70-70 27 27-70 70-39 12z" fill="#ffbd59"/>
+    <path d="m491 135 13-13c7-7 17-7 24 0l3 3c7 7 7 17 0 24l-13 13" fill="#ff7d79"/>
+    <path d="m421 205 27 27-39 12z" fill="#dff7ef"/>
+  </g>
+  <path d="M157 91h35M174 74v34" stroke="#b7f46c" stroke-width="8" stroke-linecap="round"/>
+  <path d="m495 76 20 20M515 76l-20 20" stroke="#ffbd59" stroke-width="7" stroke-linecap="round"/>
+</svg>

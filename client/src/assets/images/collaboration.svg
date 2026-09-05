@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img">
+  <defs>
+    <linearGradient id="collab-card-a" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f2e8"/>
+      <stop offset="1" stop-color="#dff5ee"/>
+    </linearGradient>
+    <linearGradient id="collab-card-b" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#82cbbd"/>
+      <stop offset="1" stop-color="#3f8779"/>
+    </linearGradient>
+    <filter id="collab-shadow" x="-35%" y="-35%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="14" stdDeviation="11" flood-color="#082f2a" flood-opacity=".2"/>
+    </filter>
+  </defs>
+  <path d="M75 241c24-103 111-177 218-183 109-6 238 49 277 143 27 67-26 119-94 116-75-3-132-26-203 1-83 31-217 5-198-77z" fill="#74c7b7" opacity=".18"/>
+  <g filter="url(#collab-shadow)">
+    <rect x="95" y="78" width="188" height="213" rx="30" fill="url(#collab-card-a)" stroke="#123c36" stroke-width="8" transform="rotate(-5 189 185)"/>
+    <circle cx="183" cy="139" r="40" fill="#ffbd59" stroke="#123c36" stroke-width="8"/>
+    <path d="M118 247c8-53 37-76 65-76s59 23 68 76" fill="#ff7b7b" stroke="#123c36" stroke-width="8" stroke-linecap="round"/>
+    <rect x="357" y="77" width="188" height="213" rx="30" fill="url(#collab-card-b)" stroke="#123c36" stroke-width="8" transform="rotate(5 451 184)"/>
+    <circle cx="457" cy="139" r="40" fill="#f7f2e8" stroke="#123c36" stroke-width="8"/>
+    <path d="M390 247c9-53 38-76 67-76s58 23 66 76" fill="#b6f36b" stroke="#123c36" stroke-width="8" stroke-linecap="round"/>
+  </g>
+  <g filter="url(#collab-shadow)">
+    <path d="M251 193c31-23 51-21 69 2 18-23 38-25 69-2l-69 69z" fill="#f7f2e8" stroke="#123c36" stroke-width="8" stroke-linejoin="round"/>
+    <path d="m288 214 21 19 42-43" fill="none" stroke="#3f8779" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M280 78c17-30 63-36 88-11 25 24 12 66-22 75l-26 26-4-25c-38-1-54-34-36-65z" fill="#ffffff" stroke="#123c36" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M299 105h43" stroke="#ff7b7b" stroke-width="9" stroke-linecap="round"/>
+</svg>

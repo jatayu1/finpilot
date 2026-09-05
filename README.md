@@ -1,85 +1,148 @@
-# FinPilot — Personal Money Tracker + Advisor Marketplace
+# FinPilot
 
-*"Not another expense tracker — a money coach in your pocket."*
+FinPilot is a full-stack personal money tracker and advisor marketplace. Members maintain a transaction-backed ledger, budgets, and savings goals; approved advisors sell services and receive strictly read-only access to an active client's finances; administrators manage the platform without a route to any member's raw financial data.
 
-FinPilot is a full-stack app with two parts:
+This repository implements the v1 scope described in `docs/college/initial-report.md`. Payments are deliberately simulated and clearly labelled in the interface. No real money is charged.
 
-1. **A personal money tracker** — wallets (accounts), income/expense/transfer transactions, budgets, and savings goals.
-2. **A small advisor marketplace** — any member can apply to become an advisor (an admin approves them). An approved advisor publishes a public profile with services and can be hired by other members. Hiring creates a paid **engagement** that gives the advisor **read-only** access to that member's finances, so the advisor can review them and hand out action items the member completes.
+## Technology stack
 
-Payments in this version are **simulated** (clearly labelled fake money — no real charge). There is no AI and no real-time chat.
+- React 19, TypeScript, Vite, React Router, Axios, React Hook Form, Tailwind CSS
+- Express 5, TypeScript, TypeORM, PostgreSQL
+- JWT authentication with a fresh database user lookup on every protected request
+- bcrypt password hashing, class-validator request validation, Multer receipt uploads
+- Recharts for aggregate-only admin charts, Jest/Supertest for API and integrity tests
 
-Built for a college App Dev Lab project (Term T22026_cs4010).
+## Implemented v1 features
 
-> **Status:** Design complete. Implementation starting. Nothing here is final.
+- Role-aware registration, login, profile settings, password changes, and separate member/advisor/admin dashboards.
+- Wallets and income, expense, transfer, and signed adjustment transactions. Wallet balances are maintained only by atomic ledger operations.
+- Combined transaction search, filters, sorting, pagination, and optional JPEG/PNG/WebP receipts.
+- Monthly overall/category budgets, calculated spending state, savings goals, contributions, and automatic goal achievement.
+- Advisor applications and admin approval, public advisor profiles, availability, services, discovery filters, and ratings.
+- Hiring, one simulated payment per engagement, request acceptance/rejection, active/ended access state, and payment history.
+- Active-engagement-only, read-only advisor views of a client's summary, transactions, budgets, and goals.
+- Advisor recommendations, member completion/dismissal, engagement reviews, user reports, suspension/reactivation, system-category management, and aggregate admin insights.
+- Responsive light/dark UI with reusable loading, empty, error, confirmation, form-feedback, status, money, progress, pagination, and media-placeholder components.
 
-## Tech stack
+The v1 build intentionally excludes AI features, real payments, bank synchronisation, portfolios/net worth, scheduled transaction posting, chat, notifications, KYC, and Redis-backed caching.
 
-React + TypeScript (Vite) · Express · PostgreSQL · TypeORM · JWT auth · bcrypt. Full reasoning (why each tool) is in [docs/03_architecture.md](docs/03_architecture.md#8-technology-choices).
+## Prerequisites
 
-Short "why": PostgreSQL because money data is relational and needs safe multi-step updates (DB transactions). TypeORM because it builds the tables from our entity classes, so we never write tables by hand. JWT so the server can check who you are on every request without server-side sessions.
+- Node.js LTS with npm
+- PostgreSQL (the project was developed with a local `finpilot` database)
+- Git is optional for running the project
 
-## Roles (a superset ladder — each role includes the one below, then adds powers)
+## First-time setup
 
-- **Member** — the base user. Manages their own money (wallets, transactions, budgets, goals). Can browse and hire advisors, and can apply to become an advisor.
-- **Advisor** — a member whose application an admin approved. Keeps every member power, and also gets a public profile, services to sell, and **read-only** access to the members who hired them.
-- **Admin** — a member with platform powers. Approves advisor applications, handles reports (can suspend users), sees aggregate insights, and manages users and system categories. An admin can **never** read a member's private finances (no god-mode).
+Create the database from `psql` or pgAdmin:
 
-Full permission matrix and how it is enforced: [docs/06_rbac.md](docs/06_rbac.md).
-
-## What this version does (v1 scope)
-
-- Wallets (cash/bank/card/digital) with balances **calculated from transactions** (never typed in).
-- Transactions: INCOME, EXPENSE, TRANSFER, ADJUSTMENT — with title, note, category, date, and an optional receipt image.
-- Budgets (monthly limits, overall or per category) and Goals (savings targets that auto-mark ACHIEVED when reached).
-- Transaction search and filtering; a member dashboard (income vs expense, budget status, goal progress).
-- Advisor applications and admin approval; advisor profiles, services, and advisor discovery/search.
-- Hiring with a **simulated payment**, engagements (REQUESTED → ACTIVE → ENDED/REJECTED), and advisor read-only access while the engagement is ACTIVE.
-- Recommendations (advisor action items), reviews (member rates advisor 1–5), and reports/moderation (admin can suspend).
-
-**Planned for v2 (not in this build)** — see [docs/future/deferred-features.md](docs/future/deferred-features.md):
-
-- Portfolio layer: assets, liabilities, and a net-worth number.
-- Recurring auto-posting (salary/EMI/SIP posting on a schedule).
-- In-app chat (messages).
-- Notifications (the bell + notify).
-
-## Documentation
-
-Read in this order:
-
-| Doc | What it covers |
-|-----|----------------|
-| [docs/01_vision.md](docs/01_vision.md) | Why this exists, who it's for, roadmap |
-| [docs/02_requirements.md](docs/02_requirements.md) | v1 scope, functional requirements, business rules, NFRs |
-| [docs/03_architecture.md](docs/03_architecture.md) | Layers, folder structure, request/auth flows, tech choices, reserved seams |
-| [docs/04_data-model.md](docs/04_data-model.md) | The 14 entities, fields, relationships, constraints, ER diagram |
-| [docs/05_api-spec.md](docs/05_api-spec.md) | REST endpoint contract |
-| [docs/06_rbac.md](docs/06_rbac.md) | Roles, permission matrix, three-layer enforcement |
-
-Supporting:
-
-- [docs/college/initial-report.md](docs/college/initial-report.md) — the required Project Confirmation & Initial Report (**PDF, due 21 July 2026**).
-- [docs/future/deferred-features.md](docs/future/deferred-features.md) — features planned for v2 (portfolio/net-worth, recurring auto-posting, chat, notifications).
-- [docs/future/networth-engine.md](docs/future/networth-engine.md) — deferred net-worth math (SIP valuation, loan amortisation) — reference only.
-- [docs/future/household-model.md](docs/future/household-model.md) — deferred household/family design — reference only.
-- [docs/future/growth-strategy.md](docs/future/growth-strategy.md) — deferred growth plan — reference only.
-- [ai_usage.md](ai_usage.md) — AI-usage declaration + quantification table (college requirement).
-- [prompt-history.md](prompt-history.md) — running log of AI prompts during development (college requirement).
-
-## Planned structure
-
+```sql
+CREATE DATABASE finpilot;
 ```
+
+From the cloned repository root, configure and install the server:
+
+```powershell
+cd server
+Copy-Item .env.example .env
+npm install
+```
+
+Edit `server/.env` and replace `DATABASE_URL` and `JWT_SECRET` with local values. `ADMIN_PASSWORD` controls the seeded admin password. TypeORM creates the 14-entity schema from the entity classes when the app or seed starts in development; no manual table SQL is required.
+
+Return to the repository root, then configure and install the client:
+
+```powershell
+cd client
+Copy-Item .env.example .env
+npm install
+```
+
+The committed examples use API port `4000` and client port `5176`.
+
+## Seed the demo
+
+From `server/` run:
+
+```powershell
+npm run seed
+npm run seed:verify
+```
+
+The seed is non-destructive and safe to rerun. It creates or repairs all three roles, system categories, wallets, all four transaction types, a budget, active and achieved goals, an approved/open advisor with a service, an active engagement, exactly one simulated payment, a recommendation, and a review. It verifies maintained wallet balances against the transaction ledger before finishing. `seed:verify` authenticates every seeded role and checks that each account has the expected database role.
+
+Demo sign-ins:
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@finpilot.local` | `ADMIN_PASSWORD` from `server/.env` (`Admin@12345` if the example is unchanged) |
+| Advisor | `advisor@finpilot.local` | `Advisor@12345` |
+| Member | `member@finpilot.local` | `Member@12345` |
+
+## Run locally
+
+Open two terminals:
+
+```powershell
+cd server
+npm run dev
+```
+
+```powershell
+cd client
+npm run dev
+```
+
+Then open `http://localhost:5176`. The API health endpoint is `http://localhost:4000/api/health`. Uploaded receipts are stored under `server/uploads/` and served only through the authenticated, owner-scoped transaction receipt endpoint.
+
+## Verification commands
+
+```powershell
+cd server
+npm run build
+npm run lint
+npm run format:check
+npm test -- --runInBand
+npm audit
+```
+
+```powershell
+cd client
+npm run lint
+npm run format:check
+npm run build
+npm audit
+```
+
+With the API and client development servers running on their documented ports, run the repeatable browser walkthrough from `client/`:
+
+```powershell
+npm run test:e2e
+```
+
+The walkthrough uses an installed Microsoft Edge or Google Chrome through `playwright-core`. If the admin password differs from the example, set `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`; use `PLAYWRIGHT_EXECUTABLE_PATH` for a browser installed elsewhere.
+
+The final verification passed both builds, both lint/format checks, all 36 backend tests across 7 suites, fresh and repeat-safe seeding, all three seeded logins, a 30-check live API/receipt smoke test, and the three-role browser walkthrough including UI creation of all four wallet types. Both dependency audits report zero known vulnerabilities. The backend suite covers authentication, fresh-user RBAC, atomic wallet balance rollback, engagement-scoped access revocation, the complete marketplace flow, reviews/ratings, reports/suspension, admin privacy, secure receipt rejection/lifecycle, and profile/password flows.
+
+## Suggested three-role walkthrough
+
+1. Sign in as the member and inspect the seeded accounts, four transaction types, budget, active/achieved goals, recommendations, engagement, and simulated payment.
+2. Sign in as the advisor and inspect the public profile/services, active client, read-only financial view, and recommendation state.
+3. Sign in as the admin and inspect advisor applications, moderation, users, system categories, and aggregate insights. There is intentionally no admin endpoint for a member's raw ledger.
+4. For the access-control demonstration, create or use an active engagement, verify the advisor read succeeds, end it as a participant, and verify the next advisor read is denied. The automated `engagementScope.test.ts` proves the same `200 -> end -> 403` sequence.
+
+## Project structure and documentation
+
+```text
 finpilot/
-├── client/      # React + Vite + TypeScript
-├── server/      # Express + TypeORM + TypeScript
-├── docs/        # design documentation (above)
-├── README.md
-└── ai_usage.md
+├── client/                 React/Vite application
+├── server/                 Express/TypeORM API and tests
+├── docs/                   v1 vision, requirements, architecture, data model, API, and RBAC
+├── IMPLEMENTATION_PLAN.md  milestone checklist
+├── dev-notes.md            implementation and maintenance notes
+└── README.md
 ```
 
-See [docs/03_architecture.md](docs/03_architecture.md#7-folder-structure) for the full tree.
+Start with `docs/college/initial-report.md`, then use `docs/02_requirements.md`, `docs/03_architecture.md`, `docs/04_data-model.md`, `docs/05_api-spec.md`, and `docs/06_rbac.md` for the detailed contracts.
 
-## Local development
-
-To be filled in once `client/` and `server/` are scaffolded. Both run locally against a local PostgreSQL instance. Configuration is via environment variables (a committed `.env.example` will document them).
+Do not commit `.env`, `node_modules/`, `dist/`, or uploaded receipt data. For a college submission archive, include the source and documentation folders but exclude those generated/private paths.

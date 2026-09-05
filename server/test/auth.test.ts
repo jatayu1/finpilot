@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { AppDataSource } from '../src/config/data-source';
 import { User } from '../src/entities/User';
+import { register } from '../src/services/auth.service';
 
 // A unique email per run so re-running the suite never collides with a leftover row.
 const email = `test-${Date.now()}@test.local`;
@@ -43,9 +44,7 @@ describe('Auth API', () => {
   });
 
   it('/me with a valid token returns the user', async () => {
-    const res = await request(app)
-      .get('/api/auth/me')
-      .set('Authorization', `Bearer ${token}`);
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
     expect(res.body.data.email).toBe(email);
@@ -69,6 +68,31 @@ describe('Auth API', () => {
       .post('/api/auth/register')
       .send({ email, password, fullName: 'Dupe' });
     expect(res.status).toBe(409);
+  });
+
+  it('maps a database unique-email race to a 409 conflict', async () => {
+    const repository = AppDataSource.getRepository(User);
+    const findOne = jest.spyOn(repository, 'findOne').mockResolvedValueOnce(null);
+    const save = jest.spyOn(repository, 'save').mockRejectedValueOnce({
+      driverError: { code: '23505' },
+    } as never);
+
+    try {
+      await expect(
+        register({
+          email: `race-${Date.now()}@test.local`,
+          password,
+          fullName: 'Race Test',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'CONFLICT',
+        message: 'An account with this email already exists.',
+      });
+    } finally {
+      findOne.mockRestore();
+      save.mockRestore();
+    }
   });
 
   it('weak-password register returns 400', async () => {

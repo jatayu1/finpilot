@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img">
+  <defs>
+    <linearGradient id="money-card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f2e8"/>
+      <stop offset="1" stop-color="#dff5ee"/>
+    </linearGradient>
+    <linearGradient id="money-wallet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#69c5b3"/>
+      <stop offset="1" stop-color="#32786b"/>
+    </linearGradient>
+    <filter id="money-shadow" x="-30%" y="-30%" width="170%" height="190%">
+      <feDropShadow dx="0" dy="14" stdDeviation="11" flood-color="#082f2a" flood-opacity=".2"/>
+    </filter>
+  </defs>
+  <path d="M72 231C91 129 185 52 296 48c116-4 237 69 270 158 21 57-28 103-93 104-73 1-125-19-197 8-79 29-168 6-196-40-9-15-12-31-8-47z" fill="#74c7b7" opacity=".19"/>
+  <g filter="url(#money-shadow)">
+    <rect x="123" y="86" width="300" height="203" rx="28" fill="url(#money-wallet)" stroke="#123c36" stroke-width="8"/>
+    <path d="M154 87h220c27 0 49 22 49 49H154c-17 0-31-11-31-25s14-24 31-24z" fill="#f7f2e8" stroke="#123c36" stroke-width="8"/>
+    <rect x="318" y="157" width="139" height="83" rx="20" fill="url(#money-card)" stroke="#123c36" stroke-width="8"/>
+    <circle cx="351" cy="198" r="12" fill="#ffbd59" stroke="#123c36" stroke-width="6"/>
+    <path d="M158 190h104m-104 34h74" stroke="#bce9df" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <g filter="url(#money-shadow)">
+    <ellipse cx="478" cy="271" rx="67" ry="20" fill="#123c36" opacity=".16"/>
+    <g fill="#b6f36b" stroke="#123c36" stroke-width="7">
+      <ellipse cx="479" cy="255" rx="51" ry="17"/>
+      <path d="M428 231v24c0 9 23 17 51 17s51-8 51-17v-24z"/>
+      <ellipse cx="479" cy="231" rx="51" ry="17" fill="#d7ff9d"/>
+      <path d="M435 207v24c0 9 20 17 44 17s44-8 44-17v-24z"/>
+      <ellipse cx="479" cy="207" rx="44" ry="16"/>
+    </g>
+    <path d="M479 190v35m12-26c-5-5-23-6-23 3 0 11 24 5 24 16 0 9-17 8-25 3" fill="none" stroke="#123c36" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <g fill="#ff7b7b" stroke="#123c36" stroke-width="5" stroke-linejoin="round">
+    <path d="m92 98 10 19 20 10-20 10-10 20-10-20-20-10 20-10z"/>
+    <path d="m541 98 7 13 14 7-14 7-7 14-7-14-14-7 14-7z" fill="#ffbd59"/>
+  </g>
+</svg>

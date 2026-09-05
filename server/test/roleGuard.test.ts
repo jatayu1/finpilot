@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import express from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { AppDataSource } from '../src/config/data-source';
 import { User, UserRole, UserStatus } from '../src/entities/User';
 import { env } from '../src/config/env';
@@ -15,9 +15,15 @@ import { ok } from '../src/common/response';
 // prove the RBAC rules now, without waiting for the M5/M9 feature routes that will use them.
 const testApp = express();
 testApp.use(express.json());
-testApp.get('/admin-only', authenticate, roleGuard(UserRole.ADMIN), (_req, res) => ok(res, { ok: true }));
-testApp.get('/advisor-only', authenticate, roleGuard(UserRole.ADVISOR), (_req, res) => ok(res, { ok: true }));
-testApp.get('/member-area', authenticate, roleGuard(UserRole.MEMBER), (_req, res) => ok(res, { ok: true }));
+testApp.get('/admin-only', authenticate, roleGuard(UserRole.ADMIN), (_req, res) =>
+  ok(res, { ok: true }),
+);
+testApp.get('/advisor-only', authenticate, roleGuard(UserRole.ADVISOR), (_req, res) =>
+  ok(res, { ok: true }),
+);
+testApp.get('/member-area', authenticate, roleGuard(UserRole.MEMBER), (_req, res) =>
+  ok(res, { ok: true }),
+);
 testApp.use(errorHandler);
 
 const emails: string[] = [];
@@ -67,39 +73,53 @@ afterAll(async () => {
 
 describe('RBAC — authenticate (Layer 1) + roleGuard (Layer 2)', () => {
   it('a MEMBER hitting an ADMIN-only route → 403', async () => {
-    const res = await request(testApp).get('/admin-only').set('Authorization', `Bearer ${memberToken}`);
+    const res = await request(testApp)
+      .get('/admin-only')
+      .set('Authorization', `Bearer ${memberToken}`);
     expect(res.status).toBe(403);
   });
 
   it('an ADMIN hitting an ADVISOR-only route → 403 (allow-set, NOT a rank)', async () => {
-    const res = await request(testApp).get('/advisor-only').set('Authorization', `Bearer ${adminToken}`);
+    const res = await request(testApp)
+      .get('/advisor-only')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(403);
   });
 
   it('a matching role is allowed: ADMIN → admin route → 200', async () => {
-    const res = await request(testApp).get('/admin-only').set('Authorization', `Bearer ${adminToken}`);
+    const res = await request(testApp)
+      .get('/admin-only')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
   });
 
   it('a matching role is allowed: ADVISOR → advisor route → 200', async () => {
-    const res = await request(testApp).get('/advisor-only').set('Authorization', `Bearer ${advisorToken}`);
+    const res = await request(testApp)
+      .get('/advisor-only')
+      .set('Authorization', `Bearer ${advisorToken}`);
     expect(res.status).toBe(200);
   });
 
   it('a member-level route allows everyone: MEMBER → 200', async () => {
-    const res = await request(testApp).get('/member-area').set('Authorization', `Bearer ${memberToken}`);
+    const res = await request(testApp)
+      .get('/member-area')
+      .set('Authorization', `Bearer ${memberToken}`);
     expect(res.status).toBe(200);
   });
 
   it('a member-level route allows everyone: ADMIN → 200 (admin is a member too)', async () => {
-    const res = await request(testApp).get('/member-area').set('Authorization', `Bearer ${adminToken}`);
+    const res = await request(testApp)
+      .get('/member-area')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
   });
 
   it('rule #6: a suspended user is rejected on the next request (401)', async () => {
     const repo = AppDataSource.getRepository(User);
     await repo.update({ id: memberId }, { status: UserStatus.SUSPENDED });
-    const res = await request(testApp).get('/member-area').set('Authorization', `Bearer ${memberToken}`);
+    const res = await request(testApp)
+      .get('/member-area')
+      .set('Authorization', `Bearer ${memberToken}`);
     expect(res.status).toBe(401);
     await repo.update({ id: memberId }, { status: UserStatus.ACTIVE }); // restore for a clean re-run
   });

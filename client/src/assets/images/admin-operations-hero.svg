@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none">
+  <circle cx="529" cy="82" r="55" fill="#76B9AA" opacity=".22" />
+  <circle cx="91" cy="279" r="69" fill="#E99648" opacity=".17" />
+  <path d="M121 303h404" stroke="#D9EEE8" stroke-width="9" stroke-linecap="round" opacity=".55" />
+  <rect x="133" y="55" width="374" height="238" rx="24" fill="#F7FBFA" stroke="#B9D7CF" stroke-width="3" />
+  <path d="M133 79c0-13.255 10.745-24 24-24h326c13.255 0 24 10.745 24 24v19H133V79Z" fill="#173F38" />
+  <circle cx="159" cy="77" r="5" fill="#76B9AA" />
+  <circle cx="177" cy="77" r="5" fill="#E99648" />
+  <circle cx="195" cy="77" r="5" fill="#D76666" />
+  <rect x="158" y="120" width="94" height="62" rx="13" fill="#D9EEE8" />
+  <circle cx="180" cy="143" r="9" fill="#2F6B5F" />
+  <path d="M198 138h32M198 151h22" stroke="#2F6B5F" stroke-width="7" stroke-linecap="round" />
+  <rect x="269" y="120" width="94" height="62" rx="13" fill="#FFF0DF" />
+  <path d="m292 157 17-18 13 11 19-23" stroke="#E99648" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="380" y="120" width="101" height="62" rx="13" fill="#E7EDF5" />
+  <path d="M402 158v-14M421 158v-25M440 158v-38M459 158v-19" stroke="#58718F" stroke-width="10" stroke-linecap="round" />
+  <rect x="158" y="200" width="207" height="68" rx="14" fill="#EDF7F4" />
+  <path d="M181 243c26-30 46 1 70-20 25-22 46 13 87-5" stroke="#2F6B5F" stroke-width="7" stroke-linecap="round" />
+  <circle cx="181" cy="243" r="6" fill="#E99648" />
+  <circle cx="251" cy="223" r="6" fill="#E99648" />
+  <circle cx="338" cy="218" r="6" fill="#E99648" />
+  <rect x="381" y="200" width="100" height="68" rx="14" fill="#F4F1F7" />
+  <path d="M408 221h47M408 236h35M408 251h41" stroke="#58718F" stroke-width="7" stroke-linecap="round" />
+  <path d="M285 293h70l10 30h-90l10-30Z" fill="#D9EEE8" stroke="#B9D7CF" stroke-width="3" />
+  <rect x="255" y="321" width="130" height="13" rx="6.5" fill="#173F38" />
+  <path d="M526 177c0-11.046 8.954-20 20-20h43v70c0 31-19.5 54-43 64-23.5-10-43-33-43-64v-47l23-3Z" fill="#2F6B5F" stroke="#F7FBFA" stroke-width="6" stroke-linejoin="round" />
+  <path d="m526 223 15 15 28-34" stroke="#F7FBFA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <g transform="translate(45 111)">
+    <rect width="103" height="128" rx="17" fill="#FFF" stroke="#B9D7CF" stroke-width="3" />
+    <circle cx="51.5" cy="39" r="19" fill="#76B9AA" />
+    <path d="M22 85c5-22 20-33 30-33s25 11 30 33" fill="#D9EEE8" />
+    <path d="M24 103h55" stroke="#58718F" stroke-width="8" stroke-linecap="round" />
+  </g>
+</svg>

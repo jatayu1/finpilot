@@ -1,15 +1,37 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { useAuth } from './context/AuthContext';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { RoleGuard } from './components/RoleGuard';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import MemberDashboard from './pages/MemberDashboard';
-import AdvisorDashboard from './pages/AdvisorDashboard';
-import AdminDashboard from './pages/AdminDashboard';
+import { useAuth } from './context/AuthContext';
 
-// '/' → the current role's own dashboard. This is where Login/Register's navigate('/') lands.
-// It runs inside ProtectedRoute, so a user is guaranteed to exist by the time this renders.
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const MemberDashboard = lazy(() => import('./pages/MemberDashboard'));
+const AdvisorDashboard = lazy(() => import('./pages/AdvisorDashboard'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const AccountsPage = lazy(() => import('./pages/AccountsPage'));
+const TransactionsPage = lazy(() => import('./pages/TransactionsPage'));
+const CategoriesPage = lazy(() => import('./pages/CategoriesPage'));
+const BudgetsPage = lazy(() => import('./pages/BudgetsPage'));
+const GoalsPage = lazy(() => import('./pages/GoalsPage'));
+const BecomeAdvisorPage = lazy(() => import('./pages/BecomeAdvisorPage'));
+const DiscoverAdvisorsPage = lazy(() => import('./pages/DiscoverAdvisorsPage'));
+const PublicAdvisorProfilePage = lazy(() => import('./pages/PublicAdvisorProfilePage'));
+const HireAdvisorPage = lazy(() => import('./pages/HireAdvisorPage'));
+const MyEngagementsPage = lazy(() => import('./pages/MyEngagementsPage'));
+const PaymentsPage = lazy(() => import('./pages/PaymentsPage'));
+const ProfileSettingsPage = lazy(() => import('./pages/ProfileSettingsPage'));
+const ProfileEditorPage = lazy(() => import('./pages/advisor/ProfileEditorPage'));
+const ServicesManagerPage = lazy(() => import('./pages/advisor/ServicesManagerPage'));
+const AdvisorRequestsPage = lazy(() => import('./pages/advisor/AdvisorRequestsPage'));
+const AdvisorClientsPage = lazy(() => import('./pages/advisor/AdvisorClientsPage'));
+const AdvisorClientDetailPage = lazy(() => import('./pages/advisor/AdvisorClientDetailPage'));
+const AdvisorApplicationsPage = lazy(() => import('./pages/admin/AdvisorApplicationsPage'));
+const ModerationQueuePage = lazy(() => import('./pages/admin/ModerationQueuePage'));
+const UsersPage = lazy(() => import('./pages/admin/UsersPage'));
+const SystemCategoriesPage = lazy(() => import('./pages/admin/SystemCategoriesPage'));
+const InsightsPage = lazy(() => import('./pages/admin/InsightsPage'));
+
 function RoleHome() {
   const { role } = useAuth();
   if (role === 'ADMIN') return <Navigate to="/admin" replace />;
@@ -17,58 +39,262 @@ function RoleHome() {
   return <Navigate to="/member" replace />;
 }
 
+// UI guards are cosmetic only. Every route below maps to server endpoints that repeat
+// authentication, explicit allow-set RBAC, and resource ownership/engagement checks.
+function MemberArea({ children }: { children: ReactNode }) {
+  return (
+    <ProtectedRoute>
+      <RoleGuard allow={['MEMBER', 'ADVISOR', 'ADMIN']} fallback={<Navigate to="/" replace />}>
+        {children}
+      </RoleGuard>
+    </ProtectedRoute>
+  );
+}
+function AdvisorArea({ children }: { children: ReactNode }) {
+  return (
+    <ProtectedRoute>
+      <RoleGuard allow={['ADVISOR']} fallback={<Navigate to="/" replace />}>
+        {children}
+      </RoleGuard>
+    </ProtectedRoute>
+  );
+}
+function AdminArea({ children }: { children: ReactNode }) {
+  return (
+    <ProtectedRoute>
+      <RoleGuard allow={['ADMIN']} fallback={<Navigate to="/" replace />}>
+        {children}
+      </RoleGuard>
+    </ProtectedRoute>
+  );
+}
+
 export default function App() {
   return (
-    <Routes>
-      {/* Public */}
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
+    <Suspense
+      fallback={
+        <div className="async-state" role="status">
+          Loading page…
+        </div>
+      }
+    >
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <RoleHome />
+            </ProtectedRoute>
+          }
+        />
 
-      {/* Post-login redirect: '/' sends each role to its own dashboard */}
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <RoleHome />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Protected + role-routed dashboards. RoleGuard here is a UI convenience (the SERVER
-          enforces every real action — rule #9); a wrong-role visit redirects home. */}
-      <Route
-        path="/member"
-        element={
-          <ProtectedRoute>
-            <RoleGuard allow={['MEMBER']} fallback={<Navigate to="/" replace />}>
+        <Route
+          path="/member"
+          element={
+            <MemberArea>
               <MemberDashboard />
-            </RoleGuard>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/advisor"
-        element={
-          <ProtectedRoute>
-            <RoleGuard allow={['ADVISOR']} fallback={<Navigate to="/" replace />}>
-              <AdvisorDashboard />
-            </RoleGuard>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute>
-            <RoleGuard allow={['ADMIN']} fallback={<Navigate to="/" replace />}>
-              <AdminDashboard />
-            </RoleGuard>
-          </ProtectedRoute>
-        }
-      />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/accounts"
+          element={
+            <MemberArea>
+              <AccountsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/transactions"
+          element={
+            <MemberArea>
+              <TransactionsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/categories"
+          element={
+            <MemberArea>
+              <CategoriesPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/budgets"
+          element={
+            <MemberArea>
+              <BudgetsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/goals"
+          element={
+            <MemberArea>
+              <GoalsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/become-advisor"
+          element={
+            <MemberArea>
+              <BecomeAdvisorPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/advisors"
+          element={
+            <MemberArea>
+              <DiscoverAdvisorsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/advisors/:id"
+          element={
+            <MemberArea>
+              <PublicAdvisorProfilePage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/advisors/:advisorId/hire"
+          element={
+            <MemberArea>
+              <HireAdvisorPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/engagements"
+          element={
+            <MemberArea>
+              <MyEngagementsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/payments"
+          element={
+            <MemberArea>
+              <PaymentsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <MemberArea>
+              <ProfileSettingsPage />
+            </MemberArea>
+          }
+        />
 
-      {/* Unknown path → home (redirects to the right dashboard, or /login if not signed in). */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route
+          path="/advisor"
+          element={
+            <AdvisorArea>
+              <AdvisorDashboard />
+            </AdvisorArea>
+          }
+        />
+        <Route
+          path="/advisor/profile"
+          element={
+            <AdvisorArea>
+              <ProfileEditorPage />
+            </AdvisorArea>
+          }
+        />
+        <Route
+          path="/advisor/services"
+          element={
+            <AdvisorArea>
+              <ServicesManagerPage />
+            </AdvisorArea>
+          }
+        />
+        <Route
+          path="/advisor/requests"
+          element={
+            <AdvisorArea>
+              <AdvisorRequestsPage />
+            </AdvisorArea>
+          }
+        />
+        <Route
+          path="/advisor/clients"
+          element={
+            <AdvisorArea>
+              <AdvisorClientsPage />
+            </AdvisorArea>
+          }
+        />
+        <Route
+          path="/advisor/clients/:memberId"
+          element={
+            <AdvisorArea>
+              <AdvisorClientDetailPage />
+            </AdvisorArea>
+          }
+        />
+
+        <Route
+          path="/admin"
+          element={
+            <AdminArea>
+              <AdminDashboard />
+            </AdminArea>
+          }
+        />
+        <Route
+          path="/admin/applications"
+          element={
+            <AdminArea>
+              <AdvisorApplicationsPage />
+            </AdminArea>
+          }
+        />
+        <Route
+          path="/admin/moderation"
+          element={
+            <AdminArea>
+              <ModerationQueuePage />
+            </AdminArea>
+          }
+        />
+        <Route
+          path="/admin/users"
+          element={
+            <AdminArea>
+              <UsersPage />
+            </AdminArea>
+          }
+        />
+        <Route
+          path="/admin/categories"
+          element={
+            <AdminArea>
+              <SystemCategoriesPage />
+            </AdminArea>
+          }
+        />
+        <Route
+          path="/admin/insights"
+          element={
+            <AdminArea>
+              <InsightsPage />
+            </AdminArea>
+          }
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

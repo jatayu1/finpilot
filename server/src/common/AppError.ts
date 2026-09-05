@@ -13,20 +13,32 @@ export class AppError extends Error {
 
 // Convenience subclasses — so I can write `throw new NotFoundError('Wallet not found')`.
 export class ValidationError extends AppError {
-  constructor(message = 'Validation failed') { super(400, 'VALIDATION_ERROR', message); }
+  constructor(message = 'Validation failed') {
+    super(400, 'VALIDATION_ERROR', message);
+  }
 }
 export class UnauthenticatedError extends AppError {
-  constructor(message = 'Not authenticated') { super(401, 'UNAUTHENTICATED', message); }
+  constructor(message = 'Not authenticated') {
+    super(401, 'UNAUTHENTICATED', message);
+  }
 }
 export class ForbiddenError extends AppError {
-  constructor(message = 'Forbidden') { super(403, 'FORBIDDEN', message); }
+  constructor(message = 'Forbidden') {
+    super(403, 'FORBIDDEN', message);
+  }
 }
 export class NotFoundError extends AppError {
-  constructor(message = 'Not found') { super(404, 'NOT_FOUND', message); }
+  constructor(message = 'Not found') {
+    super(404, 'NOT_FOUND', message);
+  }
 }
 export class ConflictError extends AppError {
-  constructor(message = 'Conflict') { super(409, 'CONFLICT', message); }
+  constructor(message = 'Conflict') {
+    super(409, 'CONFLICT', message);
+  }
 }
 export class InternalError extends AppError {
-  constructor(message = 'Internal server error') { super(500, 'INTERNAL', message); }
+  constructor(message = 'Internal server error') {
+    super(500, 'INTERNAL', message);
+  }
 }

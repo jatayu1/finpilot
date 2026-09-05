@@ -4,12 +4,7 @@ import { fail } from '../common/response';
 
 // Runs whenever a route/service throws. Express knows this is an ERROR handler
 // because it has 4 parameters (err, req, res, next). It must be registered LAST.
-export function errorHandler(
-  err: unknown,
-  _req: Request,
-  res: Response,
-  _next: NextFunction,
-) {
+export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   // Errors I threw on purpose → use their status + code.
   if (err instanceof AppError) {
     return fail(res, err.statusCode, err.code, err.message);

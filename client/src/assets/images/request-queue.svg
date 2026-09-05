@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 405" fill="none">
+  <defs>
+    <linearGradient id="request-bg" x1="83" y1="43" x2="639" y2="363" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E6F7F1"/>
+      <stop offset="1" stop-color="#C0E9DE"/>
+    </linearGradient>
+    <filter id="request-shadow" x="121" y="45" width="484" height="330" filterUnits="userSpaceOnUse">
+      <feDropShadow dy="12" stdDeviation="9" flood-color="#123C36" flood-opacity=".16"/>
+    </filter>
+  </defs>
+  <path d="M63 102c37-72 143-71 226-50 95 24 160-35 256 7 114 50 140 191 50 276-66 62-156 31-241 33-102 3-199 37-264-42-53-64-68-145-27-224Z" fill="url(#request-bg)"/>
+  <circle cx="611" cy="107" r="28" fill="#FFBD59"/>
+  <g filter="url(#request-shadow)" stroke="#123C36" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="168" y="120" width="322" height="205" rx="22" fill="#82CBBD" transform="rotate(-7 168 120)"/>
+    <rect x="206" y="85" width="322" height="225" rx="22" fill="#FFF"/>
+    <path d="M254 142h204M254 184h144M254 226h176"/>
+    <circle cx="481" cy="142" r="15" fill="#B6F36B"/>
+    <circle cx="437" cy="184" r="15" fill="#FFBD59"/>
+    <circle cx="469" cy="226" r="15" fill="#FF7B7B"/>
+    <rect x="292" y="62" width="150" height="50" rx="18" fill="#3F8779"/>
+    <path d="M334 62c0-21 13-34 33-34s33 13 33 34"/>
+    <circle cx="537" cy="283" r="57" fill="#B6F36B"/>
+    <path d="m510 284 18 18 37-46"/>
+  </g>
+  <path d="M113 190h41M133 170v41" stroke="#3F8779" stroke-width="8" stroke-linecap="round"/>
+  <path d="M581 184c17-10 31-10 48 0" stroke="#FF7B7B" stroke-width="8" stroke-linecap="round"/>
+</svg>

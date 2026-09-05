@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 405" fill="none">
+  <defs>
+    <linearGradient id="collab-bg" x1="94" y1="44" x2="622" y2="362" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E9F8F3"/>
+      <stop offset="1" stop-color="#C4EADF"/>
+    </linearGradient>
+    <filter id="collab-shadow" x="82" y="53" width="559" height="304" filterUnits="userSpaceOnUse">
+      <feDropShadow dy="11" stdDeviation="9" flood-color="#123C36" flood-opacity=".15"/>
+    </filter>
+  </defs>
+  <rect x="60" y="37" width="600" height="328" rx="58" fill="url(#collab-bg)"/>
+  <path d="M60 255c112-63 195 67 307 6 119-64 205 38 293-30v134H60V255Z" fill="#82CBBD" fill-opacity=".38"/>
+  <circle cx="615" cy="82" r="25" fill="#B6F36B"/>
+  <circle cx="103" cy="89" r="13" fill="#FFBD59"/>
+  <g filter="url(#collab-shadow)" stroke="#123C36" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="245" y="84" width="232" height="208" rx="20" fill="#FFF"/>
+    <path d="M274 122h78M274 150h42"/>
+    <path d="M280 242v-42M321 242v-73M362 242v-50M403 242v-96M444 242v-61"/>
+    <path d="m274 192 45-31 42 19 48-52 38 13" stroke="#FF7B7B"/>
+    <circle cx="181" cy="172" r="57" fill="#3F8779"/>
+    <circle cx="181" cy="150" r="23" fill="#F4C5A5"/>
+    <path d="M147 205c5-25 18-38 34-38s29 13 34 38" fill="#B6F36B"/>
+    <circle cx="540" cy="211" r="57" fill="#F7F2E8"/>
+    <circle cx="540" cy="189" r="23" fill="#9A664F"/>
+    <path d="M506 244c5-25 18-38 34-38s29 13 34 38" fill="#FFBD59"/>
+    <path d="M225 173h27M469 211h14"/>
+    <path d="m235 162 17 11-17 11M480 200l-11 11 11 11"/>
+  </g>
+  <path d="m139 306 13 13 28-32" stroke="#123C36" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M535 105h58M564 76v58" stroke="#3F8779" stroke-width="7" stroke-linecap="round"/>
+</svg>
