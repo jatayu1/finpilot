@@ -4,6 +4,9 @@ import { ValidationError, NotFoundError } from '../common/AppError';
 import { env } from '../config/env';
 import { ChangePasswordDto, UpdateMeDto } from '../dto/user.dto';
 import { User, UserRole, UserStatus } from '../entities/User';
+import { localStorageService } from './localStorage.service';
+
+const AVATARS_NAMESPACE = 'avatars';
 
 export interface PublicUserProfile {
   id: string;
@@ -32,20 +35,19 @@ function toPublicProfile(user: User): PublicUserProfile {
 }
 
 export async function updateMe(userId: string, dto: UpdateMeDto): Promise<PublicUserProfile> {
+  if (Object.prototype.hasOwnProperty.call(dto, 'avatarUrl')) {
+    throw new ValidationError(
+      'avatarUrl cannot be changed here; use the avatar upload or delete endpoint.',
+    );
+  }
+
   const repository = AppDataSource.getRepository(User);
-  const patch: Partial<Pick<User, 'fullName' | 'avatarUrl' | 'baseCurrency'>> = {};
+  const patch: Partial<Pick<User, 'fullName' | 'baseCurrency'>> = {};
 
   if (dto.fullName !== undefined) {
     const fullName = dto.fullName.trim();
     if (!fullName) throw new ValidationError('fullName cannot be empty.');
     patch.fullName = fullName;
-  }
-  if (Object.prototype.hasOwnProperty.call(dto, 'avatarUrl')) {
-    const avatarUrl = dto.avatarUrl?.trim() || null;
-    if (avatarUrl && !/^(https?:\/\/|\/uploads\/)/i.test(avatarUrl)) {
-      throw new ValidationError('avatarUrl must be an HTTP(S) URL or a local /uploads/ URL.');
-    }
-    patch.avatarUrl = avatarUrl;
   }
   if (dto.baseCurrency !== undefined) {
     const currency = dto.baseCurrency.trim().toUpperCase();
@@ -55,15 +57,55 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
     patch.baseCurrency = currency;
   }
 
-  // A member-editable profile patch must never save stale role/status/passwordHash columns over a
-  // concurrent approval, suspension, or password change. Restrict the SQL UPDATE to this DTO.
   if (Object.keys(patch).length > 0) {
+    // A column-scoped update cannot overwrite role/status/password/avatar changes made concurrently.
     const result = await repository.update({ id: userId }, patch);
     if (result.affected === 0) throw new NotFoundError('User not found.');
   }
   const user = await repository.findOne({ where: { id: userId } });
   if (!user) throw new NotFoundError('User not found.');
   return toPublicProfile(user);
+}
+
+/** Attach a newly-uploaded local image, or pass null to remove the current avatar. */
+export async function replaceAvatar(
+  userId: string,
+  avatarUrl: string | null,
+): Promise<PublicUserProfile> {
+  if (avatarUrl && !localStorageService.isPublicUrlInNamespace(avatarUrl, AVATARS_NAMESPACE)) {
+    throw new ValidationError('Invalid local avatar URL.');
+  }
+
+  const result = await AppDataSource.transaction(async (manager) => {
+    const user = await manager.findOne(User, {
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!user) throw new NotFoundError('User not found.');
+    const previousAvatarUrl = user.avatarUrl;
+    await manager.update(User, { id: userId }, { avatarUrl });
+    const updatedUser = await manager.findOne(User, { where: { id: userId } });
+    if (!updatedUser) throw new NotFoundError('User not found.');
+    return { previousAvatarUrl, profile: toPublicProfile(updatedUser) };
+  });
+
+  if (result.previousAvatarUrl !== avatarUrl) {
+    await cleanStoredAvatar(
+      result.previousAvatarUrl,
+      avatarUrl ? 'replaced avatar' : 'removed avatar',
+    );
+  }
+  return result.profile;
+}
+
+async function cleanStoredAvatar(fileUrl: string | null, context: string): Promise<void> {
+  if (!fileUrl || !localStorageService.isPublicUrlInNamespace(fileUrl, AVATARS_NAMESPACE)) return;
+  try {
+    await localStorageService.removePublicUrl(fileUrl);
+  } catch (error) {
+    // The database update already committed; do not invite a retry that could replace newer data.
+    console.error(`Failed to clean up ${context}:`, error);
+  }
 }
 
 export async function changePassword(userId: string, dto: ChangePasswordDto): Promise<void> {

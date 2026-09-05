@@ -5,7 +5,7 @@ node_modules/
 dist/
 build/
 
-# Local v1 receipt uploads (runtime data, not source files)
+# Local v1 uploads: private receipts plus public profile/cover pictures (runtime data)
 server/uploads/
 
 # Environment files & secrets — NEVER commit these.

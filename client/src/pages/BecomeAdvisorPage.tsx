@@ -6,9 +6,7 @@ import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../components/AppShell';
 import { AsyncBoundary } from '../components/AsyncBoundary';
 import { FormError, FormField } from '../components/FormFeedback';
-import { StaticArtwork } from '../components/StaticArtwork';
 import { StatusBadge } from '../components/StatusBadge';
-import advisorApplicationArt from '../assets/images/advisor-application.svg';
 import { useAuth } from '../context/AuthContext';
 import { advisorApplicationApi, getApiErrorMessage } from '../services';
 import { useResource } from '../hooks/useResource';
@@ -171,7 +169,6 @@ export default function BecomeAdvisorPage() {
           </AsyncBoundary>
         </section>
         <div className="stack">
-          <StaticArtwork src={advisorApplicationArt} />
           <section className="card">
             <h3>What approval unlocks</h3>
             <ul className="muted">

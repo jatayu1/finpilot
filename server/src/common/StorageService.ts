@@ -9,6 +9,7 @@ export interface StorageService {
   createFilename(mimeType: string): string;
   publicUrl(namespace: string, filename: string): string;
   resolvePublicUrl(fileUrl: string): string | null;
+  isPublicUrlInNamespace(fileUrl: string, namespace: string): boolean;
   existingFilePath(fileUrl: string): Promise<string | null>;
   remove(absolutePath: string): Promise<void>;
   removePublicUrl(fileUrl: string): Promise<void>;

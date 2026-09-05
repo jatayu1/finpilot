@@ -6,7 +6,6 @@ import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FormError, FormField } from '../../components/FormFeedback';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { Modal } from '../../components/Modal';
 import { Money } from '../../components/Money';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -18,7 +17,6 @@ import type {
   ServiceInterval,
 } from '../../types';
 import { useResource } from '../../hooks/useResource';
-import serviceCatalogueArt from '../../assets/images/service-catalogue.svg';
 
 interface ServiceForm {
   title: string;
@@ -177,7 +175,6 @@ export default function ServicesManagerPage() {
               </div>
             </article>
           ))}
-          <StaticArtwork src={serviceCatalogueArt} variant="landscape" />
         </div>
       </AsyncBoundary>
       <Modal

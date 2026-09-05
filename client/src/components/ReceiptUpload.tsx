@@ -1,86 +1,94 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { getReceiptImage, uploadReceipt } from '../services/transactions.api';
 import { getApiErrorMessage } from '../services/http';
 import type { FinanceTransaction } from '../types';
+import { MediaEditorOverlay } from './MediaEditorOverlay';
 import { MediaPlaceholder } from './MediaPlaceholder';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-export interface ReceiptUploadProps {
-  transactionId: string;
-  existingUrl?: string | null;
+type ReceiptLoader = (transactionId: string) => Promise<Blob>;
+
+export interface ReceiptImageEditorProps {
+  transactionId?: string;
+  hasStoredReceipt?: boolean;
+  file: File | null;
+  onFileChange: (file: File | null) => void;
+  onValidationErrorChange?: (error: string | null) => void;
   maxSizeBytes?: number;
   disabled?: boolean;
-  onUploaded?: (transaction: FinanceTransaction) => void;
-  uploader?: (transactionId: string, file: File) => Promise<FinanceTransaction>;
-  receiptLoader?: (transactionId: string) => Promise<Blob>;
+  busy?: boolean;
+  saveWithForm?: boolean;
+  onSave?: () => void;
+  loadRevision?: number;
+  ariaLabel?: string;
+  externalError?: string | null;
+  receiptLoader?: ReceiptLoader;
 }
 
-const buttonStyle: CSSProperties = {
-  border: 0,
-  borderRadius: 'var(--radius-sm, 8px)',
-  background: 'var(--primary, #4f46e5)',
-  color: '#fff',
-  padding: '9px 14px',
-  cursor: 'pointer',
-  font: 'inherit',
-  fontWeight: 650,
-};
-
-export function ReceiptUpload({
+/**
+ * Shared receipt selector. It owns safe previews and file validation, while its parent decides
+ * whether Save receipt uploads immediately or the main transaction form commits the selected file.
+ */
+export function ReceiptImageEditor({
   transactionId,
-  existingUrl = null,
+  hasStoredReceipt = false,
+  file,
+  onFileChange,
+  onValidationErrorChange,
   maxSizeBytes = 5 * 1024 * 1024,
   disabled = false,
-  onUploaded,
-  uploader = uploadReceipt,
+  busy = false,
+  saveWithForm = false,
+  onSave,
+  loadRevision = 0,
+  ariaLabel = 'Transaction receipt image',
+  externalError = null,
   receiptLoader = getReceiptImage,
-}: ReceiptUploadProps) {
+}: ReceiptImageEditorProps) {
+  const generatedId = useId();
+  const helpId = `${generatedId}-receipt-help`;
+  const validationErrorId = `${generatedId}-receipt-validation-error`;
+  const externalErrorId = `${generatedId}-receipt-upload-error`;
   const inputRef = useRef<HTMLInputElement>(null);
-  const previewUrlRef = useRef<string | null>(null);
-  const remoteUrlRef = useRef<string | null>(null);
-  const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
-  const [receiptRevision, setReceiptRevision] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(Boolean(existingUrl));
-  const [uploading, setUploading] = useState(false);
-  const hasRemoteReceipt = Boolean(existingUrl) || receiptRevision > 0;
+  const [previewLoading, setPreviewLoading] = useState(Boolean(hasStoredReceipt && transactionId));
 
   useEffect(() => {
+    let objectUrl: string | null = null;
+    const timer = window.setTimeout(() => {
+      objectUrl = file ? URL.createObjectURL(file) : null;
+      setPreviewUrl(objectUrl);
+    }, 0);
+
     return () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      if (remoteUrlRef.current) URL.revokeObjectURL(remoteUrlRef.current);
+      window.clearTimeout(timer);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, []);
+  }, [file]);
 
   useEffect(() => {
     let cancelled = false;
+    let objectUrl: string | null = null;
+
     const timer = window.setTimeout(async () => {
-      if (!hasRemoteReceipt) {
-        if (remoteUrlRef.current) URL.revokeObjectURL(remoteUrlRef.current);
-        remoteUrlRef.current = null;
-        setRemoteUrl(null);
-        setPreviewError(null);
+      setRemoteUrl(null);
+      setPreviewError(null);
+      if (!hasStoredReceipt || !transactionId) {
         setPreviewLoading(false);
         return;
       }
 
-      if (remoteUrlRef.current) URL.revokeObjectURL(remoteUrlRef.current);
-      remoteUrlRef.current = null;
-      setRemoteUrl(null);
       setPreviewLoading(true);
-      setPreviewError(null);
       try {
         const blob = await receiptLoader(transactionId);
         if (cancelled) return;
-        if (remoteUrlRef.current) URL.revokeObjectURL(remoteUrlRef.current);
-        const nextUrl = URL.createObjectURL(blob);
-        remoteUrlRef.current = nextUrl;
-        setRemoteUrl(nextUrl);
+        objectUrl = URL.createObjectURL(blob);
+        setRemoteUrl(objectUrl);
       } catch (loadError) {
         if (!cancelled) {
           setPreviewError(getApiErrorMessage(loadError, 'Could not load the receipt preview.'));
@@ -93,133 +101,202 @@ export function ReceiptUpload({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [hasRemoteReceipt, receiptLoader, receiptRevision, transactionId]);
+  }, [hasStoredReceipt, loadRevision, receiptLoader, transactionId]);
 
-  function replacePreview(selected: File | null) {
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    const nextUrl = selected ? URL.createObjectURL(selected) : null;
-    previewUrlRef.current = nextUrl;
-    setPreviewUrl(nextUrl);
+  function chooseFile() {
+    if (!inputRef.current || disabled || busy) return;
+    // Clearing only the native input lets a user choose the same file again without discarding the
+    // current valid preview if they cancel the operating-system picker.
+    inputRef.current.value = '';
+    inputRef.current.click();
+  }
+
+  function clearSelection() {
+    setValidationError(null);
+    onValidationErrorChange?.(null);
+    if (inputRef.current) inputRef.current.value = '';
+    onFileChange(null);
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0] ?? null;
-    setError(null);
+    if (!selected) return;
 
-    if (!selected) {
-      setFile(null);
-      replacePreview(null);
-      return;
-    }
+    setValidationError(null);
+    onValidationErrorChange?.(null);
     if (!ALLOWED_TYPES.has(selected.type)) {
-      setError('Choose a JPEG, PNG, or WebP image.');
+      const message = 'Choose a JPEG, PNG, or WebP image.';
+      setValidationError(message);
+      onValidationErrorChange?.(message);
       event.target.value = '';
-      setFile(null);
-      replacePreview(null);
       return;
     }
     if (selected.size > maxSizeBytes) {
-      setError(`The receipt must be ${Math.floor(maxSizeBytes / 1024 / 1024)} MB or smaller.`);
+      const message = `The receipt must be ${Math.floor(maxSizeBytes / 1024 / 1024)} MB or smaller.`;
+      setValidationError(message);
+      onValidationErrorChange?.(message);
       event.target.value = '';
-      setFile(null);
-      replacePreview(null);
       return;
     }
 
-    setFile(selected);
-    replacePreview(selected);
+    onFileChange(selected);
   }
+
+  const imageUrl = previewUrl ?? remoteUrl;
+  const describedBy = [
+    helpId,
+    validationError ? validationErrorId : '',
+    externalError ? externalErrorId : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const editorClassName = [
+    'media-editor',
+    'media-editor--receipt',
+    !hasStoredReceipt && !file ? 'media-editor--empty' : '',
+    file ? 'media-editor--pending' : '',
+    busy ? 'media-editor--busy' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div className="receipt-editor">
+      <div className={editorClassName} role="group" aria-label={ariaLabel} aria-busy={busy}>
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt={previewUrl ? 'Selected receipt image preview' : 'Saved transaction receipt'}
+            className="receipt-editor__image"
+          />
+        ) : (
+          <MediaPlaceholder
+            variant="landscape"
+            label={previewLoading ? 'Loading receipt image' : 'No receipt image yet'}
+            className="receipt-editor__placeholder"
+          />
+        )}
+        <MediaEditorOverlay
+          kind="receipt"
+          hasStoredMedia={hasStoredReceipt}
+          hasDraft={Boolean(file)}
+          disabled={disabled || busy}
+          busy={busy}
+          helpId={describedBy}
+          onChoose={chooseFile}
+          onSave={saveWithForm ? undefined : onSave}
+          onCancel={clearSelection}
+        />
+      </div>
+
+      <input
+        ref={inputRef}
+        className="sr-only"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        tabIndex={-1}
+        aria-label="Choose a transaction receipt image"
+        aria-describedby={describedBy}
+        disabled={disabled || busy}
+        onChange={handleFileChange}
+      />
+
+      {previewError && (
+        <span role="alert" className="receipt-editor__error">
+          {previewError}
+        </span>
+      )}
+
+      <small id={helpId} className="muted">
+        {saveWithForm
+          ? 'Optional. A selected image uploads with the main action below.'
+          : 'Use the controls inside the image.'}{' '}
+        JPEG, PNG, or WebP · up to {Math.floor(maxSizeBytes / 1024 / 1024)} MB.
+      </small>
+
+      {file && (
+        <p className="muted" role="status" style={{ margin: 0, fontSize: 12 }}>
+          Selected: {file.name}
+        </p>
+      )}
+
+      {validationError && (
+        <span id={validationErrorId} role="alert" className="receipt-editor__error">
+          {validationError}
+        </span>
+      )}
+
+      {externalError && (
+        <span id={externalErrorId} role="alert" className="receipt-editor__error">
+          {externalError}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export interface ReceiptUploadProps {
+  transactionId: string;
+  existingUrl?: string | null;
+  maxSizeBytes?: number;
+  disabled?: boolean;
+  onUploaded?: (transaction: FinanceTransaction) => void;
+  uploader?: (transactionId: string, file: File) => Promise<FinanceTransaction>;
+  receiptLoader?: ReceiptLoader;
+}
+
+/** Standalone receipt manager used from the Receipt column after a transaction exists. */
+export function ReceiptUpload({
+  transactionId,
+  existingUrl = null,
+  maxSizeBytes = 5 * 1024 * 1024,
+  disabled = false,
+  onUploaded,
+  uploader = uploadReceipt,
+  receiptLoader = getReceiptImage,
+}: ReceiptUploadProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [receiptRevision, setReceiptRevision] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const hasStoredReceipt = Boolean(existingUrl) || receiptRevision > 0;
 
   async function handleUpload() {
     if (!file || disabled || uploading) return;
-    setError(null);
+    setUploadError(null);
     setUploading(true);
 
     try {
       const transaction = await uploader(transactionId, file);
-      if (transaction.receiptUrl) {
-        setReceiptRevision((current) => current + 1);
-        replacePreview(null);
-      }
+      if (transaction.receiptUrl) setReceiptRevision((current) => current + 1);
       setFile(null);
-      if (inputRef.current) inputRef.current.value = '';
       onUploaded?.(transaction);
-    } catch (uploadError) {
-      setError(getApiErrorMessage(uploadError, 'Could not upload the receipt.'));
+    } catch (error) {
+      setUploadError(getApiErrorMessage(error, 'Could not upload the receipt.'));
     } finally {
       setUploading(false);
     }
   }
 
-  const imageUrl = previewUrl ?? remoteUrl;
-
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ width: 'min(100%, 300px)' }}>
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt="Transaction receipt preview"
-            style={{
-              display: 'block',
-              width: '100%',
-              aspectRatio: '4 / 3',
-              objectFit: 'cover',
-              border: '1px solid var(--border, #e4e7ec)',
-              borderRadius: 'var(--radius, 12px)',
-            }}
-          />
-        ) : (
-          <MediaPlaceholder
-            variant="landscape"
-            label={previewLoading ? 'Loading receipt image' : 'Receipt image'}
-          />
-        )}
-      </div>
-
-      {previewError && (
-        <span role="alert" style={{ color: 'var(--danger, #f04438)', fontSize: 13 }}>
-          {previewError}
-        </span>
-      )}
-
-      <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>
-        <span>Receipt image</span>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          disabled={disabled || uploading}
-          onChange={handleFileChange}
-        />
-        <small style={{ color: 'var(--text-muted, #667085)', fontWeight: 400 }}>
-          JPEG, PNG, or WebP · up to {Math.floor(maxSizeBytes / 1024 / 1024)} MB. Uploading a
-          receipt never changes the transaction amount or wallet balance.
-        </small>
-      </label>
-
-      {error && (
-        <span role="alert" style={{ color: 'var(--danger, #f04438)', fontSize: 13 }}>
-          {error}
-        </span>
-      )}
-
-      {file && (
-        <button
-          type="button"
-          disabled={disabled || uploading}
-          onClick={() => void handleUpload()}
-          style={{
-            ...buttonStyle,
-            justifySelf: 'start',
-            opacity: disabled || uploading ? 0.65 : 1,
-          }}
-        >
-          {uploading ? 'Uploading…' : 'Upload receipt'}
-        </button>
-      )}
-    </div>
+    <ReceiptImageEditor
+      transactionId={transactionId}
+      hasStoredReceipt={hasStoredReceipt}
+      file={file}
+      onFileChange={(nextFile) => {
+        setUploadError(null);
+        setFile(nextFile);
+      }}
+      maxSizeBytes={maxSizeBytes}
+      disabled={disabled}
+      busy={uploading}
+      onSave={() => void handleUpload()}
+      loadRevision={receiptRevision}
+      externalError={uploadError}
+      receiptLoader={receiptLoader}
+    />
   );
 }
 

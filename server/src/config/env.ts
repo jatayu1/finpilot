@@ -24,6 +24,8 @@ export const env = {
   bcryptRounds: Number(process.env.BCRYPT_ROUNDS) || 10,
   uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
   receiptMaxBytes: (Number(process.env.RECEIPT_MAX_MB) || 5) * 1024 * 1024,
+  avatarMaxBytes: (Number(process.env.AVATAR_MAX_MB) || 3) * 1024 * 1024,
+  advisorCoverMaxBytes: (Number(process.env.ADVISOR_COVER_MAX_MB) || 5) * 1024 * 1024,
 
   // Admin seed credentials — used ONLY by `npm run seed`, not for normal server operation,
   // so they're optional here (seed.ts checks they exist before using them).

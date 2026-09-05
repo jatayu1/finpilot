@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  Equals,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -21,15 +22,14 @@ export class UpdateMeDto {
   @MaxLength(120, { message: 'fullName is too long (max 120 characters).' })
   fullName?: string;
 
-  // null clears the avatar. Permit HTTPS/HTTP URLs and this app's local v1 upload URLs only.
-  @ValidateIf((_object, value) => value !== undefined && value !== null)
-  @Transform(trim)
-  @IsString()
-  @MaxLength(2048, { message: 'avatarUrl is too long.' })
-  @Matches(/^(https?:\/\/|\/uploads\/)/i, {
-    message: 'avatarUrl must be an HTTP(S) URL or a local /uploads/ URL.',
+  // Keep this declared so whitelist validation does not silently discard it. Any supplied value,
+  // including null, receives an explicit error directing the caller to the media lifecycle API.
+  @ValidateIf((object) => Object.prototype.hasOwnProperty.call(object, 'avatarUrl'))
+  @Equals(undefined, {
+    message:
+      'avatarUrl cannot be changed here; use POST /api/users/me/avatar to upload or DELETE /api/users/me/avatar to remove it.',
   })
-  avatarUrl?: string | null;
+  avatarUrl?: unknown;
 
   @IsOptional()
   @Transform(normalizeCurrency)

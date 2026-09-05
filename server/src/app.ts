@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 import apiRoutes from './routes';
+import { localStorageService } from './services/localStorage.service';
 
 const app = express();
 
@@ -15,6 +16,24 @@ app.use((req, _res, next) => {
 
 // Let the React app (:5176) call this API (:4000). Without this, the browser blocks it (CORS).
 app.use(cors({ origin: env.corsOrigin, credentials: true }));
+
+// Avatars and advisor covers are public profile media with random immutable filenames. Mount only
+// these namespaces: receipts live under the same storage root but must remain authorization-gated.
+for (const namespace of ['avatars', 'advisor-covers']) {
+  app.use(
+    `${localStorageService.publicPrefix}/${namespace}`,
+    express.static(localStorageService.ensureNamespace(namespace), {
+      dotfiles: 'deny',
+      index: false,
+      redirect: false,
+      immutable: true,
+      maxAge: '1y',
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      },
+    }),
+  );
+}
 
 // Parse incoming JSON request bodies so I can read them as req.body.
 app.use(express.json());

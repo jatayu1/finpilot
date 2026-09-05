@@ -2,7 +2,6 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { Eye, ListChecks, LockKeyhole } from 'lucide-react';
 import { AppShell, PageIntro, SectionHeader } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { Money } from '../../components/Money';
 import { ProgressBar } from '../../components/ProgressBar';
 import { RecommendationComposer } from '../../components/RecommendationComposer';
@@ -16,7 +15,6 @@ import {
   recommendationsApi,
 } from '../../services';
 import { useResource } from '../../hooks/useResource';
-import clientCollaborationArt from '../../assets/images/client-collaboration.svg';
 
 function currentMonthRange() {
   const dateTo = new Date().toISOString().slice(0, 10);
@@ -256,7 +254,6 @@ export default function AdvisorClientDetailPage() {
           </div>
         </AsyncBoundary>
       </section>
-      <StaticArtwork src={clientCollaborationArt} variant="banner" style={{ marginTop: 24 }} />
     </AppShell>
   );
 }

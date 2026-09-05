@@ -4,9 +4,7 @@ import { AppShell, PageIntro } from '../components/AppShell';
 import { AsyncBoundary } from '../components/AsyncBoundary';
 import { Money } from '../components/Money';
 import { SimulatedPaymentBadge } from '../components/SimulatedPaymentBadge';
-import { StaticArtwork } from '../components/StaticArtwork';
 import { StatusBadge } from '../components/StatusBadge';
-import secureCheckoutArt from '../assets/images/secure-checkout.svg';
 import { paymentsApi } from '../services';
 import type { Payment } from '../types';
 import { useResource } from '../hooks/useResource';
@@ -121,7 +119,6 @@ export default function PaymentsPage() {
             </section>
           ))}
         </div>
-        <StaticArtwork src={secureCheckoutArt} variant="banner" style={{ marginTop: 18 }} />
       </AsyncBoundary>
     </AppShell>
   );

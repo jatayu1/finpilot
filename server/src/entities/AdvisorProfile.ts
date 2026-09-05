@@ -31,6 +31,10 @@ export class AdvisorProfile {
   @Column({ type: 'text', default: '' })
   bio!: string;
 
+  // Advisor-owned public banner. Local uploads use /uploads/advisor-covers/<random-name>.
+  @Column({ type: 'varchar', nullable: true })
+  coverImageUrl!: string | null;
+
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   expertiseTags!: string[];
 

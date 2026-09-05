@@ -6,12 +6,10 @@ import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { FormError, FormField } from '../../components/FormFeedback';
 import { Modal } from '../../components/Modal';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { StatusBadge } from '../../components/StatusBadge';
 import { getApiErrorMessage, reportsApi } from '../../services';
 import type { UserReport, UserReportStatus } from '../../types';
 import { useResource } from '../../hooks/useResource';
-import trustSafetyArt from '../../assets/images/trust-safety.svg';
 
 interface ResolutionForm {
   status: Exclude<UserReportStatus, 'OPEN'>;
@@ -129,7 +127,6 @@ export default function ModerationQueuePage() {
               </div>
             </article>
           ))}
-          <StaticArtwork src={trustSafetyArt} />
         </div>
       </AsyncBoundary>
       <Modal

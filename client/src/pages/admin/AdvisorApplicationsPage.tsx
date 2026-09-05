@@ -3,12 +3,10 @@ import { Check, ClipboardCheck, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { StatusBadge } from '../../components/StatusBadge';
 import { advisorApplicationApi, getApiErrorMessage } from '../../services';
 import type { AdvisorApplicationStatus } from '../../types';
 import { useResource } from '../../hooks/useResource';
-import applicationReviewArt from '../../assets/images/application-review.svg';
 
 export default function AdvisorApplicationsPage() {
   const [status, setStatus] = useState<AdvisorApplicationStatus | ''>('PENDING');
@@ -105,7 +103,6 @@ export default function AdvisorApplicationsPage() {
               )}
             </article>
           ))}
-          <StaticArtwork src={applicationReviewArt} />
         </div>
       </AsyncBoundary>
     </AppShell>

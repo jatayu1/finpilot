@@ -8,9 +8,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PortraitImage } from '../components/PortraitImage';
 import { ReviewForm } from '../components/ReviewForm';
 import { SimulatedPaymentBadge } from '../components/SimulatedPaymentBadge';
-import { StaticArtwork } from '../components/StaticArtwork';
 import { StatusBadge } from '../components/StatusBadge';
-import collaborationArt from '../assets/images/collaboration.svg';
 import { useAuth } from '../context/AuthContext';
 import { engagementsApi, getApiErrorMessage } from '../services';
 import type { Engagement } from '../types';
@@ -153,7 +151,6 @@ export default function MyEngagementsPage() {
               </article>
             );
           })}
-          <StaticArtwork src={collaborationArt} />
         </div>
       </AsyncBoundary>
 

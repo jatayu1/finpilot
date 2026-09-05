@@ -16,3 +16,19 @@ export function setAvailability(isOpenForWork: boolean): Promise<AdvisorProfile>
     data: { isOpenForWork },
   });
 }
+
+export function uploadCover(file: File): Promise<AdvisorProfile> {
+  const formData = new FormData();
+  formData.append('cover', file);
+
+  // Let the browser add the multipart boundary to Content-Type.
+  return requestData({
+    method: 'POST',
+    url: '/advisor/profile/cover',
+    data: formData,
+  });
+}
+
+export function removeCover(): Promise<AdvisorProfile> {
+  return requestData({ method: 'DELETE', url: '/advisor/profile/cover' });
+}

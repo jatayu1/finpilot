@@ -466,12 +466,7 @@ export function FinanceOverview({ includeHero = true }: { includeHero?: boolean 
               </Link>
             </div>
           </div>
-          {/* <StaticArtwork src={financialWellnessArt} variant="hero" eager /> */}
-          <img
-            src={financialWellnessArt}
-            alt=""
-            className="dashboard-artwork"
-          />
+          <img src={financialWellnessArt} alt="" className="dashboard-artwork" />
         </section>
       )}
 

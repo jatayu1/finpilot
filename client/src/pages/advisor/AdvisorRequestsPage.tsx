@@ -3,13 +3,11 @@ import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { PortraitImage } from '../../components/PortraitImage';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { Money } from '../../components/Money';
 import { SimulatedPaymentBadge } from '../../components/SimulatedPaymentBadge';
 import { StatusBadge } from '../../components/StatusBadge';
 import { engagementsApi, getApiErrorMessage } from '../../services';
 import { useResource } from '../../hooks/useResource';
-import requestQueueArt from '../../assets/images/request-queue.svg';
 
 export default function AdvisorRequestsPage() {
   const requests = useResource(
@@ -94,7 +92,6 @@ export default function AdvisorRequestsPage() {
               </div>
             </article>
           ))}
-          <StaticArtwork src={requestQueueArt} variant="landscape" />
         </div>
       </AsyncBoundary>
     </AppShell>

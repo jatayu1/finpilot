@@ -9,16 +9,16 @@ This repository implements the v1 scope described in `docs/college/initial-repor
 - React 19, TypeScript, Vite, React Router, Axios, React Hook Form, Tailwind CSS
 - Express 5, TypeScript, TypeORM, PostgreSQL
 - JWT authentication with a fresh database user lookup on every protected request
-- bcrypt password hashing, class-validator request validation, Multer receipt uploads
+- bcrypt password hashing, class-validator request validation, Multer uploads, and Sharp image normalization
 - Recharts for aggregate-only admin charts, Jest/Supertest for API and integrity tests
 
 ## Implemented v1 features
 
-- Role-aware registration, login, profile settings, password changes, and separate member/advisor/admin dashboards.
+- Role-aware registration, login, profile settings, profile-picture uploads, password changes, and separate member/advisor/admin dashboards.
 - Wallets and income, expense, transfer, and signed adjustment transactions. Wallet balances are maintained only by atomic ledger operations.
 - Combined transaction search, filters, sorting, pagination, and optional JPEG/PNG/WebP receipts.
 - Monthly overall/category budgets, calculated spending state, savings goals, contributions, and automatic goal achievement.
-- Advisor applications and admin approval, public advisor profiles, availability, services, discovery filters, and ratings.
+- Advisor applications and admin approval, public advisor profiles with uploaded covers, availability, services, discovery filters, and ratings.
 - Hiring, one simulated payment per engagement, request acceptance/rejection, active/ended access state, and payment history.
 - Active-engagement-only, read-only advisor views of a client's summary, transactions, budgets, and goals.
 - Advisor recommendations, member completion/dismissal, engagement reviews, user reports, suspension/reactivation, system-category management, and aggregate admin insights.
@@ -93,7 +93,7 @@ cd client
 npm run dev
 ```
 
-Then open `http://localhost:5176`. The API health endpoint is `http://localhost:4000/api/health`. Uploaded receipts are stored under `server/uploads/` and served only through the authenticated, owner-scoped transaction receipt endpoint.
+Then open `http://localhost:5176`. The API health endpoint is `http://localhost:4000/api/health`. Uploaded files are stored under `server/uploads/`. Receipts are served only through the authenticated, owner-scoped transaction endpoint; randomly named avatar and advisor-cover files are public because they appear on public marketplace profiles.
 
 ## Verification commands
 
@@ -122,7 +122,7 @@ npm run test:e2e
 
 The walkthrough uses an installed Microsoft Edge or Google Chrome through `playwright-core`. If the admin password differs from the example, set `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`; use `PLAYWRIGHT_EXECUTABLE_PATH` for a browser installed elsewhere.
 
-The final verification passed both builds, both lint/format checks, all 36 backend tests across 7 suites, fresh and repeat-safe seeding, all three seeded logins, a 30-check live API/receipt smoke test, and the three-role browser walkthrough including UI creation of all four wallet types. Both dependency audits report zero known vulnerabilities. The backend suite covers authentication, fresh-user RBAC, atomic wallet balance rollback, engagement-scoped access revocation, the complete marketplace flow, reviews/ratings, reports/suspension, admin privacy, secure receipt rejection/lifecycle, and profile/password flows.
+The final verification passed both builds, both lint/format checks, all 44 backend tests across 8 suites, fresh and repeat-safe seeding, all three seeded logins, a 30-check live API/receipt smoke test, and the three-role browser walkthrough. The walkthrough includes UI creation of all four wallet types plus reversible avatar and advisor-cover upload cycles. The client production dependency audit reports no known vulnerabilities. The server audit reports one pre-existing moderate transitive `qs` advisory; the new Sharp dependency adds no reported advisory. The backend suite covers authentication, fresh-user RBAC, atomic wallet balance rollback, engagement-scoped access revocation, the complete marketplace flow, reviews/ratings, reports/suspension, admin privacy, secure receipt and profile-image rejection/lifecycle, and profile/password flows.
 
 ## Suggested three-role walkthrough
 
@@ -145,4 +145,4 @@ finpilot/
 
 Start with `docs/college/initial-report.md`, then use `docs/02_requirements.md`, `docs/03_architecture.md`, `docs/04_data-model.md`, `docs/05_api-spec.md`, and `docs/06_rbac.md` for the detailed contracts.
 
-Do not commit `.env`, `node_modules/`, `dist/`, or uploaded receipt data. For a college submission archive, include the source and documentation folders but exclude those generated/private paths.
+Do not commit `.env`, `node_modules/`, `dist/`, or uploaded runtime media. For a college submission archive, include the source and documentation folders but exclude those generated/private paths.

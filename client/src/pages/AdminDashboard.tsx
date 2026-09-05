@@ -9,7 +9,6 @@ import { StatCard } from '../components/StatCard';
 import { adminApi, advisorApplicationApi, reportsApi } from '../services';
 import { useResource } from '../hooks/useResource';
 import adminOperationsHero from '../assets/images/admin-operations-hero.svg';
-import platformOperationsArt from '../assets/images/platform-operations.svg';
 
 export default function AdminDashboard() {
   const insights = useResource(() => adminApi.getInsights(), []);
@@ -158,7 +157,6 @@ export default function AdminDashboard() {
               </p>
             </Link>
           ))}
-          <StaticArtwork src={platformOperationsArt} />
         </div>
       </section>
 

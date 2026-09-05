@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth, type Role } from '../context/AuthContext';
+import { resolveMediaUrl } from '../services/mediaUrl';
 
 type NavItem = {
   to: string;
@@ -36,6 +37,38 @@ type NavItem = {
   roles?: Role[];
   end?: boolean;
 };
+
+function AccountAvatarContent({
+  src,
+  fullName,
+}: {
+  src?: string | null;
+  fullName?: string | null;
+}) {
+  const resolvedSrc = resolveMediaUrl(src);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (resolvedSrc && failedSrc !== resolvedSrc) {
+    return (
+      <img
+        src={resolvedSrc}
+        alt=""
+        loading="eager"
+        decoding="async"
+        onError={() => setFailedSrc(resolvedSrc)}
+        style={{
+          display: 'block',
+          width: '100%',
+          height: '100%',
+          borderRadius: 'inherit',
+          objectFit: 'cover',
+        }}
+      />
+    );
+  }
+
+  return <span aria-hidden="true">{fullName?.slice(0, 1).toUpperCase() ?? 'F'}</span>;
+}
 
 const ownFinance: NavItem[] = [
   { to: '/member', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -144,7 +177,7 @@ export function AppShell({
           Fin<span>Pilot</span>
         </NavLink>
         <NavLink to="/settings" className="avatar avatar-small" aria-label="Profile settings">
-          {user?.fullName?.slice(0, 1).toUpperCase() ?? 'F'}
+          <AccountAvatarContent src={user?.avatarUrl} fullName={user?.fullName} />
         </NavLink>
       </header>
 
@@ -175,7 +208,9 @@ export function AppShell({
 
         <div className="sidebar-account">
           <NavLink to="/settings" className="account-summary" onClick={close}>
-            <span className="avatar">{user?.fullName?.slice(0, 1).toUpperCase() ?? 'F'}</span>
+            <span className="avatar">
+              <AccountAvatarContent src={user?.avatarUrl} fullName={user?.fullName} />
+            </span>
             <span className="account-copy">
               <strong>{user?.fullName ?? 'FinPilot user'}</strong>
               <small>{currentRole.toLowerCase()}</small>

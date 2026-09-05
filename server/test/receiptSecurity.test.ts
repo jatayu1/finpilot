@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
+import sharp from 'sharp';
 import app from '../src/app';
 import { AppDataSource } from '../src/config/data-source';
 import { env } from '../src/config/env';
@@ -98,7 +99,11 @@ describe('private receipt delivery and lifecycle', () => {
   it('requires ownership and removes replaced/deleted files', async () => {
     const ownerToken = tokenFor(owner);
     const outsiderToken = tokenFor(outsider);
-    const firstBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+    const firstBytes = await sharp({
+      create: { width: 4, height: 3, channels: 3, background: { r: 180, g: 220, b: 200 } },
+    })
+      .png()
+      .toBuffer();
 
     const firstUpload = await request(app)
       .post(`/api/transactions/${transactionId}/receipt`)

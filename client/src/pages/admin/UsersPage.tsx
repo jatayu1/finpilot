@@ -5,13 +5,11 @@ import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { Pagination } from '../../components/Pagination';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { adminApi, getApiErrorMessage } from '../../services';
 import type { UserRole, UserStatus } from '../../types';
 import { useResource } from '../../hooks/useResource';
-import communityManagementArt from '../../assets/images/community-management.svg';
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
@@ -154,11 +152,6 @@ export default function UsersPage() {
           pageSize={users.data?.pageSize ?? 20}
           total={users.data?.total ?? 0}
           onPageChange={(page) => setQuery((old) => ({ ...old, page }))}
-        />
-        <StaticArtwork
-          src={communityManagementArt}
-          variant="banner"
-          style={{ marginTop: 18, maxHeight: 180 }}
         />
       </AsyncBoundary>
     </AppShell>

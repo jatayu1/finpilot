@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { resolveMediaUrl } from '../services/mediaUrl';
 import { MediaPlaceholder } from './MediaPlaceholder';
 
 export type PortraitImageSize = 'card' | 'profile' | 'editor' | 'panel';
@@ -31,7 +32,8 @@ export function PortraitImage({
   eager = false,
 }: PortraitImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const canShowImage = Boolean(src && failedSrc !== src);
+  const resolvedSrc = resolveMediaUrl(src);
+  const canShowImage = Boolean(resolvedSrc && failedSrc !== resolvedSrc);
 
   const classes = ['portrait-image', `portrait-image--${size}`, className]
     .filter(Boolean)
@@ -41,11 +43,11 @@ export function PortraitImage({
     <div className={classes} style={style}>
       {canShowImage ? (
         <img
-          src={src ?? undefined}
+          src={resolvedSrc}
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          onError={() => setFailedSrc(src ?? null)}
+          onError={() => setFailedSrc(resolvedSrc ?? null)}
         />
       ) : (
         <MediaPlaceholder

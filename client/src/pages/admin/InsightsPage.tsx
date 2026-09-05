@@ -15,11 +15,9 @@ import { AppShell, PageIntro, SectionHeader } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { Money } from '../../components/Money';
 import { SimulatedPaymentBadge } from '../../components/SimulatedPaymentBadge';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { StatCard } from '../../components/StatCard';
 import { adminApi } from '../../services';
 import { useResource } from '../../hooks/useResource';
-import aggregateAnalyticsArt from '../../assets/images/aggregate-analytics.svg';
 
 const colors = ['#2f6b5f', '#e99648', '#58718f'];
 
@@ -136,7 +134,6 @@ export default function InsightsPage() {
                 </div>
               </section>
             </div>
-            <StaticArtwork src={aggregateAnalyticsArt} variant="banner" />
           </div>
         )}
       </AsyncBoundary>

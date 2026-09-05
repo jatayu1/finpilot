@@ -217,6 +217,7 @@ export interface AdvisorProfile {
   userId: UUID;
   fullName: string;
   avatarUrl: string | null;
+  coverImageUrl: string | null;
   headline: string;
   bio: string;
   expertiseTags: string[];
@@ -439,7 +440,6 @@ export interface AdminInsights {
 
 export interface UpdateProfileInput {
   fullName?: string;
-  avatarUrl?: string | null;
   baseCurrency?: string;
 }
 

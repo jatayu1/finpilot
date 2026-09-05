@@ -1,22 +1,18 @@
-import type { CSSProperties } from 'react';
-
-export type StaticArtworkVariant = 'hero' | 'landscape' | 'banner' | 'cover' | 'empty';
+export type StaticArtworkVariant = 'hero' | 'empty';
 
 export interface StaticArtworkProps {
   src: string;
   alt?: string;
-  variant?: StaticArtworkVariant;
+  variant: StaticArtworkVariant;
   className?: string;
-  style?: CSSProperties;
   eager?: boolean;
 }
 
 export function StaticArtwork({
   src,
   alt = '',
-  variant = 'landscape',
+  variant,
   className,
-  style,
   eager = false,
 }: StaticArtworkProps) {
   const classes = ['static-artwork', 'static-artwork--' + variant, className]
@@ -24,7 +20,7 @@ export function StaticArtwork({
     .join(' ');
 
   return (
-    <div className={classes} style={style} aria-hidden={alt ? undefined : true}>
+    <div className={classes} aria-hidden={alt ? undefined : true}>
       <img src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" />
     </div>
   );

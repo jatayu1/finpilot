@@ -60,6 +60,15 @@ class LocalStorageService implements StorageService {
     return resolved;
   }
 
+  isPublicUrlInNamespace(fileUrl: string, namespace: string): boolean {
+    if (!/^[a-z0-9-]+$/i.test(namespace)) return false;
+    const resolved = this.resolvePublicUrl(fileUrl);
+    if (!resolved) return false;
+    const namespaceDirectory = path.resolve(this.rootDirectory, namespace);
+    const relative = path.relative(namespaceDirectory, resolved);
+    return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative);
+  }
+
   async existingFilePath(fileUrl: string): Promise<string | null> {
     const resolved = this.resolvePublicUrl(fileUrl);
     if (!resolved) return null;

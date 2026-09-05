@@ -450,8 +450,7 @@ export async function attachReceipt(
   id: string,
   fileUrl: string,
 ): Promise<PublicTransaction> {
-  let previousReceiptUrl: string | null = null;
-  await AppDataSource.transaction(async (manager) => {
+  const result = await AppDataSource.transaction(async (manager) => {
     // Serialize attachment with transaction edits/deletion, then update only receiptUrl. This can
     // never replay stale amount/wallet fields or desynchronize the maintained wallet balance.
     const transaction = await manager.findOne(Transaction, {
@@ -459,14 +458,20 @@ export async function attachReceipt(
       lock: { mode: 'pessimistic_write' },
     });
     if (!transaction) throw new NotFoundError('Transaction not found.');
-    previousReceiptUrl = transaction.receiptUrl;
+    const previousReceiptUrl = transaction.receiptUrl;
     await manager.update(Transaction, { id, userId: ownerId }, { receiptUrl: fileUrl });
+    const updatedTransaction = await manager.findOne(Transaction, {
+      where: { id, userId: ownerId },
+      relations: { wallet: true, toWallet: true, category: true },
+    });
+    if (!updatedTransaction) throw new NotFoundError('Transaction not found.');
+    return { previousReceiptUrl, transaction: toPublicTransaction(updatedTransaction) };
   });
 
-  if (previousReceiptUrl !== fileUrl) {
-    await cleanStoredReceipt(previousReceiptUrl, 'replaced receipt');
+  if (result.previousReceiptUrl !== fileUrl) {
+    await cleanStoredReceipt(result.previousReceiptUrl, 'replaced receipt');
   }
-  return getForOwner(ownerId, id);
+  return result.transaction;
 }
 
 /** Resolve the private storage object only after proving the transaction belongs to this caller. */

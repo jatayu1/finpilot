@@ -16,7 +16,6 @@ import {
 } from '../services';
 import { useResource } from '../hooks/useResource';
 import advisorWorkspaceArt from '../assets/images/advisor-workspace.svg';
-import clientCollaborationArt from '../assets/images/client-collaboration.svg';
 
 export default function AdvisorDashboard() {
   const { user } = useAuth();
@@ -182,7 +181,6 @@ export default function AdvisorDashboard() {
               />
             </Link>
           )}
-          <StaticArtwork src={clientCollaborationArt} variant="landscape" />
         </div>
       </section>
 

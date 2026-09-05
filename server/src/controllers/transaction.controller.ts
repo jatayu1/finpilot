@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import { NotFoundError, ValidationError } from '../common/AppError';
 import { list as listResponse, ok } from '../common/response';
 import { TransactionQueryDto } from '../dto/transaction.dto';
-import { receiptPublicUrl } from '../middlewares/upload';
+import { normalizeReceiptImage, receiptPublicUrl } from '../middlewares/upload';
 import { localStorageService } from '../services/localStorage.service';
 import * as transactionService from '../services/transaction.service';
 
@@ -53,17 +53,28 @@ export async function remove(req: Request, res: Response, next: NextFunction) {
 
 export async function uploadReceipt(req: Request, res: Response, next: NextFunction) {
   if (!req.file) return next(new ValidationError('A receipt image is required.'));
+  const file = req.file;
+  let attached = false;
 
   try {
-    const fileUrl = receiptPublicUrl(req.file.filename);
-    ok(res, await transactionService.attachReceipt(req.user!.id, req.params.id as string, fileUrl));
+    await normalizeReceiptImage(file);
+    const fileUrl = receiptPublicUrl(file.filename);
+    const transaction = await transactionService.attachReceipt(
+      req.user!.id,
+      req.params.id as string,
+      fileUrl,
+    );
+    attached = true;
+    ok(res, transaction);
   } catch (error) {
     // Multer writes before the service checks ownership. Remove that just-written file if the
     // transaction is missing/foreign or the database update fails, so failed requests leave no orphan.
-    try {
-      await localStorageService.remove(req.file.path);
-    } catch (cleanupError) {
-      console.error('Failed to clean up rejected receipt upload:', cleanupError);
+    if (!attached) {
+      try {
+        await localStorageService.remove(file.path);
+      } catch (cleanupError) {
+        console.error('Failed to clean up rejected receipt upload:', cleanupError);
+      }
     }
     next(error);
   }

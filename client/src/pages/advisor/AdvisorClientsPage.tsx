@@ -3,11 +3,9 @@ import { Eye, UsersRound } from 'lucide-react';
 import { AppShell, PageIntro } from '../../components/AppShell';
 import { AsyncBoundary } from '../../components/AsyncBoundary';
 import { PortraitImage } from '../../components/PortraitImage';
-import { StaticArtwork } from '../../components/StaticArtwork';
 import { StatusBadge } from '../../components/StatusBadge';
 import { advisorMembersApi } from '../../services';
 import { useResource } from '../../hooks/useResource';
-import clientCollaborationArt from '../../assets/images/client-collaboration.svg';
 
 export default function AdvisorClientsPage() {
   const clients = useResource(() => advisorMembersApi.listAdvisorClients(), []);
@@ -54,7 +52,6 @@ export default function AdvisorClientsPage() {
               </Link>
             </article>
           ))}
-          <StaticArtwork src={clientCollaborationArt} variant="landscape" />
         </div>
       </AsyncBoundary>
     </AppShell>

@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { ShieldCheck, Star } from 'lucide-react';
+import { AdvisorCoverImage } from '../components/AdvisorCoverImage';
 import { AppShell } from '../components/AppShell';
 import { AsyncBoundary } from '../components/AsyncBoundary';
 import { Money } from '../components/Money';
@@ -8,7 +9,6 @@ import { ReportUserButton } from '../components/ReportUserButton';
 import { SimulatedPaymentBadge } from '../components/SimulatedPaymentBadge';
 import { StaticArtwork } from '../components/StaticArtwork';
 import { StatusBadge } from '../components/StatusBadge';
-import advisorCoverArt from '../assets/images/advisor-cover.svg';
 import emptyStateArt from '../assets/images/empty-state.svg';
 import { useAuth } from '../context/AuthContext';
 import { advisorsApi, reviewsApi } from '../services';
@@ -45,7 +45,11 @@ export default function PublicAdvisorProfilePage() {
       >
         {profile.data && (
           <div className="stack">
-            <StaticArtwork src={advisorCoverArt} variant="cover" className="profile-cover" />
+            <AdvisorCoverImage
+              src={profile.data.coverImageUrl}
+              alt={`${profile.data.fullName || 'FinPilot advisor'} cover picture`}
+              eager
+            />
             <section className="card profile-header-card">
               <PortraitImage
                 src={profile.data.avatarUrl}

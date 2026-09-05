@@ -19,7 +19,7 @@ import { FilterBar, type TransactionFilterValues } from '../components/FilterBar
 import { FormError, FormField } from '../components/FormFeedback';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
-import { ReceiptUpload } from '../components/ReceiptUpload';
+import { ReceiptImageEditor, ReceiptUpload } from '../components/ReceiptUpload';
 import { StatusBadge } from '../components/StatusBadge';
 import { SummaryTiles } from '../components/SummaryTiles';
 import { useAuth } from '../context/AuthContext';
@@ -63,6 +63,8 @@ type TransactionForm = {
   categoryId: string;
   occurredAt: string;
 };
+
+type TransactionSavePhase = 'idle' | 'saving-transaction' | 'uploading-receipt' | 'receipt-failed';
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -131,6 +133,10 @@ export default function TransactionsPage() {
   const [editing, setEditing] = useState<FinanceTransaction | null>(null);
   const [deleting, setDeleting] = useState<FinanceTransaction | null>(null);
   const [receiptFor, setReceiptFor] = useState<FinanceTransaction | null>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptValidationError, setReceiptValidationError] = useState<string | null>(null);
+  const [persistedTransaction, setPersistedTransaction] = useState<FinanceTransaction | null>(null);
+  const [savePhase, setSavePhase] = useState<TransactionSavePhase>('idle');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -153,6 +159,10 @@ export default function TransactionsPage() {
 
   function openCreate() {
     setEditing(null);
+    setReceiptFile(null);
+    setReceiptValidationError(null);
+    setPersistedTransaction(null);
+    setSavePhase('idle');
     setFormError(null);
     transactionForm.reset({
       type: 'EXPENSE',
@@ -169,6 +179,10 @@ export default function TransactionsPage() {
 
   function openEdit(transaction: FinanceTransaction) {
     setEditing(transaction);
+    setReceiptFile(null);
+    setReceiptValidationError(null);
+    setPersistedTransaction(null);
+    setSavePhase('idle');
     setFormError(null);
     transactionForm.reset({
       type: transaction.type,
@@ -181,6 +195,21 @@ export default function TransactionsPage() {
       occurredAt: transaction.occurredAt,
     });
     setEditorOpen(true);
+  }
+
+  function finishEditor() {
+    setEditorOpen(false);
+    setEditing(null);
+    setReceiptFile(null);
+    setReceiptValidationError(null);
+    setPersistedTransaction(null);
+    setSavePhase('idle');
+    setFormError(null);
+  }
+
+  function closeEditor() {
+    if (busy) return;
+    finishEditor();
   }
 
   function applyFilters(values: TransactionFilterValues) {
@@ -213,6 +242,8 @@ export default function TransactionsPage() {
   }
 
   async function saveTransaction(values: TransactionForm) {
+    if (busy || persistedTransaction || receiptValidationError) return;
+
     const isTransfer = values.type === 'TRANSFER';
     const usesCategory = values.type === 'INCOME' || values.type === 'EXPENSE';
     const input: CreateTransactionInput = {
@@ -226,22 +257,84 @@ export default function TransactionsPage() {
       occurredAt: values.occurredAt,
     };
 
+    const pendingReceipt = receiptFile;
+    const wasEditing = Boolean(editing);
     setBusy(true);
+    setSavePhase('saving-transaction');
     setFormError(null);
     try {
-      if (editing) await transactionsApi.updateTransaction(editing.id, input);
-      else await transactionsApi.createTransaction(input);
+      const savedTransaction = editing
+        ? await transactionsApi.updateTransaction(editing.id, input)
+        : await transactionsApi.createTransaction(input);
+
+      if (pendingReceipt) {
+        // Keep the returned ID before starting the optional second request. If that upload fails,
+        // Retry receipt uses this object and never creates/updates the transaction again.
+        setPersistedTransaction(savedTransaction);
+        setSavePhase('uploading-receipt');
+        try {
+          await transactionsApi.uploadReceipt(savedTransaction.id, pendingReceipt);
+        } catch (receiptError) {
+          setSavePhase('receipt-failed');
+          setFormError(
+            `The transaction was saved, but the receipt could not be uploaded: ${getApiErrorMessage(
+              receiptError,
+              'Unknown upload error.',
+            )} The selected image is still ready. Retry the receipt or finish without it.`,
+          );
+          toast.error('Transaction saved, but receipt upload failed.');
+          await Promise.allSettled([transactions.reload(), wallets.reload(), summary.reload()]);
+          return;
+        }
+      }
+
       toast.success(
-        editing ? 'Transaction updated and balances recalculated.' : 'Transaction recorded.',
+        pendingReceipt
+          ? wasEditing
+            ? 'Transaction and receipt updated.'
+            : 'Transaction and receipt recorded.'
+          : wasEditing
+            ? 'Transaction updated and balances recalculated.'
+            : 'Transaction recorded.',
       );
-      setEditorOpen(false);
-      setEditing(null);
-      await Promise.all([transactions.reload(), wallets.reload(), summary.reload()]);
+      finishEditor();
+      await Promise.allSettled([transactions.reload(), wallets.reload(), summary.reload()]);
     } catch (error) {
+      setSavePhase('idle');
       setFormError(getApiErrorMessage(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function retryReceiptUpload() {
+    if (!persistedTransaction || !receiptFile || busy || receiptValidationError) return;
+
+    setBusy(true);
+    setSavePhase('uploading-receipt');
+    setFormError(null);
+    try {
+      await transactionsApi.uploadReceipt(persistedTransaction.id, receiptFile);
+      toast.success('Receipt uploaded. The transaction was already saved.');
+      finishEditor();
+      await Promise.allSettled([transactions.reload()]);
+    } catch (error) {
+      setSavePhase('receipt-failed');
+      setFormError(
+        `The transaction is saved, but the receipt still could not be uploaded: ${getApiErrorMessage(
+          error,
+          'Unknown upload error.',
+        )} You can retry or finish without it.`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function finishWithoutReceipt() {
+    if (busy) return;
+    toast.success('Transaction kept without the new receipt.');
+    finishEditor();
   }
 
   async function removeTransaction() {
@@ -263,6 +356,28 @@ export default function TransactionsPage() {
   const pageSize = transactions.data?.pageSize ?? query.pageSize ?? 20;
   const page = transactions.data?.page ?? query.page ?? 1;
   const total = transactions.data?.total ?? 0;
+  const receiptTransaction = persistedTransaction ?? editing;
+  const editorTitle = persistedTransaction
+    ? savePhase === 'receipt-failed'
+      ? 'Transaction saved — receipt needs attention'
+      : 'Saving receipt'
+    : editing
+      ? 'Edit transaction'
+      : 'Add transaction';
+  const editorDescription = persistedTransaction
+    ? 'Your money record is already saved. Finish the optional receipt without submitting the transaction again.'
+    : 'Save the transaction details and an optional receipt together with one action.';
+  const submitLabel = busy
+    ? savePhase === 'uploading-receipt'
+      ? 'Uploading receipt…'
+      : 'Saving transaction…'
+    : receiptFile
+      ? editing
+        ? 'Save changes and receipt'
+        : 'Add transaction and receipt'
+      : editing
+        ? 'Save changes'
+        : 'Add transaction';
 
   return (
     <AppShell
@@ -280,7 +395,8 @@ export default function TransactionsPage() {
     >
       <PageIntro>
         Record income, expenses, transfers between your own accounts, and signed balance
-        adjustments. Every balance change is applied atomically by the server.
+        adjustments. Every balance change is applied atomically by the server. Add an optional
+        receipt while creating or editing a transaction, or manage it later from the Receipt column.
       </PageIntro>
 
       <div style={{ marginBottom: 20 }}>
@@ -384,6 +500,11 @@ export default function TransactionsPage() {
                       <button
                         className="button button-ghost button-small"
                         type="button"
+                        aria-label={
+                          transaction.receiptUrl
+                            ? `Manage receipt for ${transaction.title}`
+                            : `Add receipt to ${transaction.title}`
+                        }
                         onClick={() => setReceiptFor(transaction)}
                       >
                         {transaction.receiptUrl ? (
@@ -391,7 +512,7 @@ export default function TransactionsPage() {
                         ) : (
                           <ReceiptText size={15} />
                         )}
-                        {transaction.receiptUrl ? 'View' : 'Add'}
+                        {transaction.receiptUrl ? 'Manage receipt' : 'Add receipt'}
                       </button>
                     </td>
                     <td>
@@ -424,165 +545,237 @@ export default function TransactionsPage() {
 
       <Modal
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        title={editing ? 'Edit transaction' : 'Add transaction'}
-        description="The server validates ownership and applies every balance effect atomically."
+        onClose={closeEditor}
+        title={editorTitle}
+        description={editorDescription}
         size="lg"
+        closeOnBackdrop={!busy}
+        showCloseButton={!busy}
       >
-        <form onSubmit={transactionForm.handleSubmit(saveTransaction)} className="stack">
+        <form
+          onSubmit={transactionForm.handleSubmit(saveTransaction)}
+          className="stack"
+          aria-busy={busy}
+        >
           <FormError>{formError}</FormError>
           {formUnavailable && (
             <FormError>Account and category choices are currently unavailable.</FormError>
           )}
-          <div className="form-grid">
-            <FormField label="Type" required>
-              <select className="select" {...transactionForm.register('type', { required: true })}>
-                {transactionTypes.map((option) => (
-                  <option key={option} value={option}>
-                    {option.toLowerCase()}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-            <FormField
-              label={selectedType === 'ADJUSTMENT' ? 'Signed adjustment' : 'Amount'}
-              required
-              error={transactionForm.formState.errors.amount?.message}
-            >
-              <input
-                className="input"
-                inputMode="decimal"
-                placeholder={selectedType === 'ADJUSTMENT' ? '-50.00 or 50.00' : '0.00'}
-                {...transactionForm.register('amount', {
-                  required: 'Amount is required.',
-                  pattern: {
-                    value: moneyPattern,
-                    message: 'Use a number with at most two decimals.',
-                  },
-                  validate: (value) =>
-                    selectedType === 'ADJUSTMENT' ||
-                    Number(value) > 0 ||
-                    'Amount must be greater than zero.',
-                })}
-              />
-            </FormField>
-            <FormField
-              label="Title"
-              required
-              error={transactionForm.formState.errors.title?.message}
-            >
-              <input
-                className="input"
-                {...transactionForm.register('title', {
-                  required: 'Title is required.',
-                  maxLength: { value: 120, message: 'Use 120 characters or fewer.' },
-                })}
-              />
-            </FormField>
-            <FormField
-              label="Date"
-              required
-              error={transactionForm.formState.errors.occurredAt?.message}
-            >
-              <input
-                className="input"
-                type="date"
-                max={todayIso()}
-                {...transactionForm.register('occurredAt', {
-                  required: 'Date is required.',
-                  validate: (value) => value <= todayIso() || 'Date cannot be in the future.',
-                })}
-              />
-            </FormField>
-            <FormField
-              label={selectedType === 'TRANSFER' ? 'From account' : 'Account'}
-              required
-              error={transactionForm.formState.errors.walletId?.message}
-            >
-              <select
-                className="select"
-                {...transactionForm.register('walletId', { required: 'Choose an account.' })}
-              >
-                <option value="">Choose account</option>
-                {wallets.data?.data.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-            {selectedType === 'TRANSFER' && (
+          <section className="transaction-receipt-field" aria-labelledby="receipt-field-title">
+            <div className="transaction-receipt-field__copy">
+              <span className="row-icon" aria-hidden="true">
+                <ReceiptText size={18} />
+              </span>
+              <div>
+                <h3 id="receipt-field-title">
+                  Receipt image <span>(optional)</span>
+                </h3>
+                <p>
+                  {receiptTransaction?.receiptUrl
+                    ? 'Keep the saved receipt, or choose an image here to replace it.'
+                    : 'Choose an image here now, or add one later from the Receipt column.'}
+                </p>
+              </div>
+            </div>
+            <ReceiptImageEditor
+              transactionId={receiptTransaction?.id}
+              hasStoredReceipt={Boolean(receiptTransaction?.receiptUrl)}
+              file={receiptFile}
+              onFileChange={setReceiptFile}
+              onValidationErrorChange={setReceiptValidationError}
+              disabled={busy}
+              busy={busy && Boolean(receiptFile)}
+              saveWithForm
+              ariaLabel="Receipt image (optional)"
+            />
+          </section>
+
+          <fieldset
+            className="transaction-form-fields"
+            disabled={busy || Boolean(persistedTransaction)}
+          >
+            <div className="form-grid">
+              <FormField label="Type" required>
+                <select
+                  className="select"
+                  {...transactionForm.register('type', { required: true })}
+                >
+                  {transactionTypes.map((option) => (
+                    <option key={option} value={option}>
+                      {option.toLowerCase()}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
               <FormField
-                label="To account"
+                label={selectedType === 'ADJUSTMENT' ? 'Signed adjustment' : 'Amount'}
                 required
-                error={transactionForm.formState.errors.toWalletId?.message}
+                error={transactionForm.formState.errors.amount?.message}
+              >
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  placeholder={selectedType === 'ADJUSTMENT' ? '-50.00 or 50.00' : '0.00'}
+                  {...transactionForm.register('amount', {
+                    required: 'Amount is required.',
+                    pattern: {
+                      value: moneyPattern,
+                      message: 'Use a number with at most two decimals.',
+                    },
+                    validate: (value) =>
+                      selectedType === 'ADJUSTMENT' ||
+                      Number(value) > 0 ||
+                      'Amount must be greater than zero.',
+                  })}
+                />
+              </FormField>
+              <FormField
+                label="Title"
+                required
+                error={transactionForm.formState.errors.title?.message}
+              >
+                <input
+                  className="input"
+                  {...transactionForm.register('title', {
+                    required: 'Title is required.',
+                    maxLength: { value: 120, message: 'Use 120 characters or fewer.' },
+                  })}
+                />
+              </FormField>
+              <FormField
+                label="Date"
+                required
+                error={transactionForm.formState.errors.occurredAt?.message}
+              >
+                <input
+                  className="input"
+                  type="date"
+                  max={todayIso()}
+                  {...transactionForm.register('occurredAt', {
+                    required: 'Date is required.',
+                    validate: (value) => value <= todayIso() || 'Date cannot be in the future.',
+                  })}
+                />
+              </FormField>
+              <FormField
+                label={selectedType === 'TRANSFER' ? 'From account' : 'Account'}
+                required
+                error={transactionForm.formState.errors.walletId?.message}
               >
                 <select
                   className="select"
-                  {...transactionForm.register('toWalletId', {
-                    validate: (value) => {
-                      if (!value) return 'Choose a destination account.';
-                      return value !== sourceWalletId || 'Choose a different destination account.';
-                    },
-                  })}
+                  {...transactionForm.register('walletId', { required: 'Choose an account.' })}
                 >
-                  <option value="">Choose destination</option>
+                  <option value="">Choose account</option>
                   {wallets.data?.data.map((option) => (
-                    <option
-                      key={option.id}
-                      value={option.id}
-                      disabled={option.id === sourceWalletId}
-                    >
-                      {option.name}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            )}
-            {(selectedType === 'INCOME' || selectedType === 'EXPENSE') && (
-              <FormField label="Category">
-                <select className="select" {...transactionForm.register('categoryId')}>
-                  <option value="">Uncategorised</option>
-                  {visibleCategories.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.name}
-                      {option.isSystem ? '' : ' · custom'}
                     </option>
                   ))}
                 </select>
               </FormField>
+              {selectedType === 'TRANSFER' && (
+                <FormField
+                  label="To account"
+                  required
+                  error={transactionForm.formState.errors.toWalletId?.message}
+                >
+                  <select
+                    className="select"
+                    {...transactionForm.register('toWalletId', {
+                      validate: (value) => {
+                        if (!value) return 'Choose a destination account.';
+                        return (
+                          value !== sourceWalletId || 'Choose a different destination account.'
+                        );
+                      },
+                    })}
+                  >
+                    <option value="">Choose destination</option>
+                    {wallets.data?.data.map((option) => (
+                      <option
+                        key={option.id}
+                        value={option.id}
+                        disabled={option.id === sourceWalletId}
+                      >
+                        {option.name}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
+              {(selectedType === 'INCOME' || selectedType === 'EXPENSE') && (
+                <FormField label="Category">
+                  <select className="select" {...transactionForm.register('categoryId')}>
+                    <option value="">Uncategorised</option>
+                    {visibleCategories.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                        {option.isSystem ? '' : ' · custom'}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
+              <FormField
+                label="Note"
+                error={transactionForm.formState.errors.note?.message}
+                style={{ gridColumn: '1 / -1' }}
+              >
+                <textarea
+                  className="textarea"
+                  placeholder="Optional context; also included in search"
+                  {...transactionForm.register('note', {
+                    maxLength: { value: 1000, message: 'Use 1,000 characters or fewer.' },
+                  })}
+                />
+              </FormField>
+            </div>
+            {selectedType === 'TRANSFER' && (
+              <p className="help-text" style={{ margin: 0 }}>
+                Transfers only move money between two accounts you own. Paying another person is an
+                expense from one account.
+              </p>
             )}
-            <FormField
-              label="Note"
-              error={transactionForm.formState.errors.note?.message}
-              style={{ gridColumn: '1 / -1' }}
-            >
-              <textarea
-                className="textarea"
-                placeholder="Optional context; also included in search"
-                {...transactionForm.register('note', {
-                  maxLength: { value: 1000, message: 'Use 1,000 characters or fewer.' },
-                })}
-              />
-            </FormField>
-          </div>
-          {selectedType === 'TRANSFER' && (
-            <p className="help-text" style={{ margin: 0 }}>
-              Transfers only move money between two accounts you own. Paying another person is an
-              expense from one account.
-            </p>
-          )}
+          </fieldset>
           <div className="form-actions">
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => setEditorOpen(false)}
-            >
-              Cancel
-            </button>
-            <button className="button button-primary" disabled={busy || formUnavailable}>
-              {busy ? 'Saving…' : editing ? 'Save changes' : 'Add transaction'}
-            </button>
+            {persistedTransaction ? (
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={finishWithoutReceipt}
+                >
+                  Finish without receipt
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={busy || !receiptFile || Boolean(receiptValidationError)}
+                  onClick={() => void retryReceiptUpload()}
+                >
+                  {busy ? 'Uploading receipt…' : 'Retry receipt'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={closeEditor}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="button button-primary"
+                  disabled={busy || formUnavailable || Boolean(receiptValidationError)}
+                >
+                  {submitLabel}
+                </button>
+              </>
+            )}
           </div>
         </form>
       </Modal>
@@ -590,8 +783,8 @@ export default function TransactionsPage() {
       <Modal
         open={!!receiptFor}
         onClose={() => setReceiptFor(null)}
-        title={`Receipt · ${receiptFor?.title ?? 'transaction'}`}
-        description="Receipt images are supporting media only and never alter wallet balances."
+        title={`Manage receipt · ${receiptFor?.title ?? 'transaction'}`}
+        description="Use the controls inside the image to add or replace the optional receipt. It never alters the transaction amount or wallet balance."
       >
         {receiptFor && (
           <ReceiptUpload

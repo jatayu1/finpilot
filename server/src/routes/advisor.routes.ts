@@ -11,6 +11,7 @@ import { TransactionQueryDto } from '../dto/transaction.dto';
 import { UserRole } from '../entities/User';
 import { authenticate } from '../middlewares/auth';
 import { roleGuard } from '../middlewares/roleGuard';
+import { advisorCoverUpload } from '../middlewares/upload';
 import { validate } from '../middlewares/validate';
 
 const router = Router();
@@ -20,6 +21,8 @@ router.use(authenticate, roleGuard(UserRole.ADVISOR));
 router.get('/profile', profileController.getOwn);
 router.put('/profile', validate(UpdateProfileDto), profileController.updateOwn);
 router.patch('/profile/availability', validate(AvailabilityDto), profileController.setAvailability);
+router.post('/profile/cover', advisorCoverUpload, profileController.uploadCover);
+router.delete('/profile/cover', profileController.removeCover);
 
 router.get('/services', serviceController.listOwn);
 router.post('/services', validate(CreateServiceDto), serviceController.create);

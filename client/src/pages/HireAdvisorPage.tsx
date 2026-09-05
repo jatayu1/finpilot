@@ -10,7 +10,6 @@ import { SimulatedPaymentBadge } from '../components/SimulatedPaymentBadge';
 import { StaticArtwork } from '../components/StaticArtwork';
 import { StatusBadge } from '../components/StatusBadge';
 import emptyStateArt from '../assets/images/empty-state.svg';
-import secureCheckoutArt from '../assets/images/secure-checkout.svg';
 import { useAuth } from '../context/AuthContext';
 import { advisorsApi, engagementsApi, getApiErrorMessage } from '../services';
 import { useResource } from '../hooks/useResource';
@@ -186,7 +185,6 @@ export default function HireAdvisorPage() {
                 <h2 style={{ margin: 0 }}>2. Demo checkout</h2>
                 <SimulatedPaymentBadge />
               </div>
-              <StaticArtwork src={secureCheckoutArt} />
               <div className="simulated-note">
                 <CreditCard size={21} />
                 <div>
