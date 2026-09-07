@@ -314,6 +314,7 @@ export default function ProfileSettingsPage() {
               </FormField>
               <FormField
                 label="Base currency"
+                hint="To change currency, first remove all portfolio assets and liabilities."
                 required
                 error={profile.formState.errors.baseCurrency?.message}
               >

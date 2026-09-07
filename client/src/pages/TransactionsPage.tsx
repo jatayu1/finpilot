@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CalendarClock,
   Image as ImageIcon,
+  Landmark,
+  LockKeyhole,
   Pencil,
   Plus,
   ReceiptText,
@@ -27,6 +30,8 @@ import { useResource } from '../hooks/useResource';
 import {
   categoriesApi,
   getApiErrorMessage,
+  monthlyPlansApi,
+  portfolioApi,
   reportsApi,
   transactionsApi,
   walletsApi,
@@ -341,12 +346,31 @@ export default function TransactionsPage() {
     if (!deleting) return;
     setBusy(true);
     try {
-      await transactionsApi.deleteTransaction(deleting.id);
-      toast.success('Transaction deleted and its balance effect reversed.');
+      if (deleting.monthlyPlanId) {
+        await monthlyPlansApi.reverseMonthlyPlanRecord(deleting.monthlyPlanId, deleting.id);
+        toast.success(
+          deleting.liabilityId
+            ? 'EMI reversed; the account and liability were restored.'
+            : 'Monthly-plan transaction reversed and the account was restored.',
+        );
+      } else if (deleting.liabilityId) {
+        await portfolioApi.reverseLiabilityPayment(deleting.liabilityId, deleting.id);
+        toast.success('Liability payment reversed; the account and liability were restored.');
+      } else {
+        await transactionsApi.deleteTransaction(deleting.id);
+        toast.success('Transaction deleted and its balance effect reversed.');
+      }
       setDeleting(null);
       await Promise.all([transactions.reload(), wallets.reload(), summary.reload()]);
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Could not delete the transaction.'));
+      toast.error(
+        getApiErrorMessage(
+          error,
+          deleting.monthlyPlanId || deleting.liabilityId
+            ? 'Could not reverse this monthly payment.'
+            : 'Could not delete the transaction.',
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -470,6 +494,40 @@ export default function TransactionsPage() {
                         </span>
                         <div className="row-main">
                           <strong>{transaction.title}</strong>
+                          {transaction.monthlyPlanId && (
+                            <Link
+                              className="transaction-liability-context"
+                              to={
+                                transaction.scheduleMonth
+                                  ? `/monthly-plan?month=${transaction.scheduleMonth}`
+                                  : '/monthly-plan'
+                              }
+                              title="Open Monthly plan"
+                            >
+                              <CalendarClock size={12} aria-hidden="true" />
+                              Monthly plan · {transaction.monthlyPlan?.title ?? transaction.title}
+                              {transaction.scheduleMonth
+                                ? ` · ${transaction.scheduleMonth.slice(0, 7)}`
+                                : ''}
+                              {transaction.liability ? ` · ${transaction.liability.name}` : ''}
+                            </Link>
+                          )}
+                          {!transaction.monthlyPlanId && transaction.scheduleMonth && (
+                            <span className="transaction-liability-context is-historical">
+                              <CalendarClock size={12} aria-hidden="true" />
+                              Historical monthly-plan record · {transaction.scheduleMonth}
+                              {transaction.liability ? ` · ${transaction.liability.name}` : ''}
+                            </span>
+                          )}
+                          {!transaction.monthlyPlanId &&
+                            !transaction.scheduleMonth &&
+                            transaction.liabilityId && (
+                              <span className="transaction-liability-context">
+                                <Landmark size={12} aria-hidden="true" />
+                                Liability payment ·{' '}
+                                {transaction.liability?.name ?? 'linked liability'}
+                              </span>
+                            )}
                           {transaction.note && <small>{transaction.note}</small>}
                         </div>
                       </div>
@@ -517,21 +575,43 @@ export default function TransactionsPage() {
                     </td>
                     <td>
                       <div className="row-actions">
+                        {transaction.liabilityId || transaction.monthlyPlanId ? (
+                          <span
+                            className="transaction-managed-lock"
+                            role="note"
+                            aria-label="This linked monthly-plan transaction cannot be edited; reverse it from its source workflow."
+                            title="Linked monthly-plan transactions cannot be edited. Reverse this one before recording a replacement."
+                            tabIndex={0}
+                          >
+                            <LockKeyhole size={15} aria-hidden="true" />
+                          </span>
+                        ) : (
+                          <button
+                            className="icon-button"
+                            type="button"
+                            aria-label={`Edit ${transaction.title}`}
+                            onClick={() => openEdit(transaction)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
                         <button
                           className="icon-button"
                           type="button"
-                          aria-label={`Edit ${transaction.title}`}
-                          onClick={() => openEdit(transaction)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          type="button"
-                          aria-label={`Delete ${transaction.title}`}
+                          aria-label={
+                            transaction.monthlyPlanId
+                              ? `Reverse monthly-plan record for ${transaction.title}`
+                              : transaction.liabilityId
+                                ? `Reverse payment for ${transaction.liability?.name ?? transaction.title}`
+                                : `Delete ${transaction.title}`
+                          }
                           onClick={() => setDeleting(transaction)}
                         >
-                          <Trash2 size={15} />
+                          {transaction.liabilityId || transaction.monthlyPlanId ? (
+                            <RotateCcw size={15} />
+                          ) : (
+                            <Trash2 size={15} />
+                          )}
                         </button>
                       </div>
                     </td>
@@ -802,9 +882,29 @@ export default function TransactionsPage() {
 
       <ConfirmDialog
         open={!!deleting}
-        title="Delete transaction?"
-        message="The transaction will be removed and its wallet balance effect will be reversed in the same database transaction."
-        confirmLabel="Delete transaction"
+        title={
+          deleting?.monthlyPlanId
+            ? 'Reverse monthly-plan record?'
+            : deleting?.liabilityId
+              ? 'Reverse liability payment?'
+              : 'Delete transaction?'
+        }
+        message={
+          deleting?.monthlyPlanId
+            ? deleting.liabilityId
+              ? `This removes the linked EMI transaction and restores both ${deleting.wallet?.name ?? 'the account'} and ${deleting.liability?.name ?? 'the liability'} atomically.`
+              : 'This removes the linked transaction, restores its account balance effect, and makes the monthly item recordable again.'
+            : deleting?.liabilityId
+              ? `This removes the linked payment record, credits ${deleting.wallet?.name ?? 'the account'}, and restores the amount to ${deleting.liability?.name ?? 'the liability'} in one atomic action.`
+              : 'The transaction will be removed and its wallet balance effect will be reversed in the same database transaction.'
+        }
+        confirmLabel={
+          deleting?.monthlyPlanId
+            ? 'Reverse record'
+            : deleting?.liabilityId
+              ? 'Reverse payment'
+              : 'Delete transaction'
+        }
         busy={busy}
         onCancel={() => setDeleting(null)}
         onConfirm={removeTransaction}

@@ -35,7 +35,8 @@ router.patch(
 router.delete('/services/:id', validate(ResourceIdDto, 'params'), serviceController.retire);
 
 // These are the only cross-user finance routes. Every handler calls assertActiveEngagement,
-// then reuses the member ledger's ownerId-parameterized read. There are intentionally no writes.
+// then reuses an ownerId-parameterized member read (including the portfolio snapshot). There are
+// intentionally no advisor write routes.
 router.get('/members', advisorMembersController.listClients);
 router.get(
   '/members/:memberId/summary',
@@ -58,6 +59,11 @@ router.get(
   '/members/:memberId/goals',
   validate(MemberIdDto, 'params'),
   advisorMembersController.memberGoals,
+);
+router.get(
+  '/members/:memberId/portfolio',
+  validate(MemberIdDto, 'params'),
+  advisorMembersController.memberPortfolio,
 );
 
 export default router;

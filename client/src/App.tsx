@@ -10,6 +10,8 @@ const MemberDashboard = lazy(() => import('./pages/MemberDashboard'));
 const AdvisorDashboard = lazy(() => import('./pages/AdvisorDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AccountsPage = lazy(() => import('./pages/AccountsPage'));
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
+const MonthlyPlanPage = lazy(() => import('./pages/MonthlyPlanPage'));
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'));
 const CategoriesPage = lazy(() => import('./pages/CategoriesPage'));
 const BudgetsPage = lazy(() => import('./pages/BudgetsPage'));
@@ -107,10 +109,26 @@ export default function App() {
           }
         />
         <Route
+          path="/portfolio"
+          element={
+            <MemberArea>
+              <PortfolioPage />
+            </MemberArea>
+          }
+        />
+        <Route
           path="/transactions"
           element={
             <MemberArea>
               <TransactionsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/monthly-plan"
+          element={
+            <MemberArea>
+              <MonthlyPlanPage />
             </MemberArea>
           }
         />

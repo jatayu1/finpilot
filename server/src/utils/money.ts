@@ -25,8 +25,10 @@ function assertFitsNumeric14_2(paise: bigint): void {
   }
 }
 
-// Parse a money string/number into exact integer paise (BigInt). Validates: numeric, ≤ 2 dp.
-function toPaise(value: string | number): bigint {
+// Parse a money string/number into exact integer paise (BigInt). Validates numeric syntax and
+// scale, but deliberately does not impose a storage-column precision limit. PostgreSQL SUM can
+// legitimately exceed numeric(14,2) even though every contributing row fits that column.
+function parsePaise(value: string | number): bigint {
   const str = typeof value === 'number' ? value.toString() : value.trim();
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(str); // sign, whole, optional .decimals(1-2)
   if (!match) {
@@ -36,19 +38,29 @@ function toPaise(value: string | number): bigint {
   }
   const [, sign, whole, frac = ''] = match;
   const paise = BigInt(whole) * 100n + BigInt(frac.padEnd(SCALE, '0'));
-  const signed = sign === '-' ? -paise : paise;
+  return sign === '-' ? -paise : paise;
+}
+
+// Storage-bounded parser used by every pre-existing helper.
+function toPaise(value: string | number): bigint {
+  const signed = parsePaise(value);
   assertFitsNumeric14_2(signed);
   return signed;
 }
 
-// Format exact integer paise (BigInt) back to a fixed 2-decimal string, e.g. 12345n → "123.45".
-function fromPaise(paise: bigint): string {
-  assertFitsNumeric14_2(paise);
+// Format any exact integer paise value as a fixed 2-decimal string.
+function formatPaise(paise: bigint): string {
   const negative = paise < 0n;
   const abs = negative ? -paise : paise;
   const whole = abs / 100n;
   const frac = (abs % 100n).toString().padStart(SCALE, '0');
   return `${negative ? '-' : ''}${whole}.${frac}`;
+}
+
+// Storage-bounded formatter used by every pre-existing helper.
+function fromPaise(paise: bigint): string {
+  assertFitsNumeric14_2(paise);
+  return formatPaise(paise);
 }
 
 // ---- public helpers (all take/return decimal strings) ----
@@ -64,6 +76,29 @@ export function add(a: string, b: string): string {
 
 export function subtract(a: string, b: string): string {
   return fromPaise(toPaise(a) - toPaise(b));
+}
+
+/** Multiply a stored money value by a whole-number count without passing through a JS float. */
+export function multiplyByInteger(a: string, count: number): string {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new ValidationError('Money multiplier must be a non-negative safe integer.');
+  }
+  return fromPaise(toPaise(a) * BigInt(count));
+}
+
+// Derived/response-only totals are not written back to numeric(14,2). They may legitimately be
+// wider than one stored row, so these helpers preserve exact integer-paise arithmetic without the
+// per-column magnitude cap. Do not use them for values that will be persisted in numeric(14,2).
+export function toAggregate(input: string): string {
+  return formatPaise(parsePaise(input));
+}
+
+export function addAggregate(a: string, b: string): string {
+  return formatPaise(parsePaise(a) + parsePaise(b));
+}
+
+export function subtractAggregate(a: string, b: string): string {
+  return formatPaise(parsePaise(a) - parsePaise(b));
 }
 
 export function negate(a: string): string {

@@ -8,7 +8,7 @@ import {
   TransactionQueryDto,
   UpdateTransactionDto,
 } from '../dto/transaction.dto';
-import { NotFoundError, ValidationError } from '../common/AppError';
+import { ConflictError, NotFoundError, ValidationError } from '../common/AppError';
 import { add, isPositive, negate, toStored } from '../utils/money';
 import { localStorageService } from './localStorage.service';
 
@@ -26,6 +26,9 @@ export interface PublicTransaction {
   walletId: string;
   toWalletId: string | null;
   categoryId: string | null;
+  liabilityId: string | null;
+  monthlyPlanId: string | null;
+  scheduleMonth: string | null;
   type: TransactionType;
   amount: string;
   title: string;
@@ -37,6 +40,8 @@ export interface PublicTransaction {
   wallet?: TransactionWalletSummary;
   toWallet?: TransactionWalletSummary | null;
   category?: { id: string; name: string; kind: CategoryKind; isSystem: boolean } | null;
+  liability?: { id: string; name: string } | null;
+  monthlyPlan?: { id: string; title: string; kind: string } | null;
 }
 
 export interface TransactionListResult {
@@ -56,13 +61,16 @@ function walletSummary(wallet: Wallet | undefined | null): TransactionWalletSumm
   };
 }
 
-function toPublicTransaction(transaction: Transaction): PublicTransaction {
+export function toPublicTransaction(transaction: Transaction): PublicTransaction {
   const destination = walletSummary(transaction.toWallet);
   return {
     id: transaction.id,
     walletId: transaction.walletId,
     toWalletId: transaction.toWalletId,
     categoryId: transaction.categoryId,
+    liabilityId: transaction.liabilityId,
+    monthlyPlanId: transaction.monthlyPlanId ?? null,
+    scheduleMonth: transaction.scheduleMonth?.slice(0, 7) ?? null,
     type: transaction.type,
     amount: transaction.amount,
     title: transaction.title,
@@ -80,6 +88,16 @@ function toPublicTransaction(transaction: Transaction): PublicTransaction {
           name: transaction.category.name,
           kind: transaction.category.kind,
           isSystem: transaction.category.userId === null,
+        }
+      : null,
+    liability: transaction.liability
+      ? { id: transaction.liability.id, name: transaction.liability.name }
+      : null,
+    monthlyPlan: transaction.monthlyPlan
+      ? {
+          id: transaction.monthlyPlan.id,
+          title: transaction.monthlyPlan.title,
+          kind: transaction.monthlyPlan.kind,
         }
       : null,
   };
@@ -120,7 +138,7 @@ async function visibleCategory(
   return category;
 }
 
-interface TransactionShape {
+export interface TransactionShape {
   type: TransactionType;
   amount: string;
   title: string;
@@ -182,7 +200,7 @@ async function lockOwnedWallets(
 }
 
 /** Apply (`direction=1`) or reverse (`direction=-1`) one row's wallet effects. */
-async function applyEffect(
+export async function applyEffect(
   manager: EntityManager,
   ownerId: string,
   transaction: TransactionShape,
@@ -235,6 +253,11 @@ export async function create(
       walletId: dto.walletId,
       toWalletId: dto.toWalletId ?? null,
       categoryId: dto.categoryId ?? null,
+      // liabilityId is server-owned provenance. The normal DTO does not declare it, and this
+      // explicit value is a second backstop against forging a repayment link.
+      liabilityId: null,
+      monthlyPlanId: null,
+      scheduleMonth: null,
       type: dto.type,
       amount: toStored(dto.amount),
       title: dto.title.trim(),
@@ -254,7 +277,13 @@ export async function create(
 export async function getForOwner(ownerId: string, id: string): Promise<PublicTransaction> {
   const transaction = await transactionRepo().findOne({
     where: { id, userId: ownerId },
-    relations: { wallet: true, toWallet: true, category: true },
+    relations: {
+      wallet: true,
+      toWallet: true,
+      category: true,
+      liability: true,
+      monthlyPlan: true,
+    },
   });
   if (!transaction) throw new NotFoundError('Transaction not found.');
   return toPublicTransaction(transaction);
@@ -333,6 +362,8 @@ export async function listForOwner(
     .leftJoinAndSelect('txn.wallet', 'wallet')
     .leftJoinAndSelect('txn.toWallet', 'toWallet')
     .leftJoinAndSelect('txn.category', 'category')
+    .leftJoinAndSelect('txn.liability', 'liability')
+    .leftJoinAndSelect('txn.monthlyPlan', 'monthlyPlan')
     .where('txn.userId = :ownerId', { ownerId });
 
   if (query.q?.trim()) {
@@ -375,6 +406,11 @@ export async function update(
       lock: { mode: 'pessimistic_write' },
     });
     if (!current) throw new NotFoundError('Transaction not found.');
+    if (current.liabilityId || current.monthlyPlanId) {
+      throw new ConflictError(
+        'Monthly-plan and liability-payment transactions cannot be edited from the transaction ledger. Reverse the payment or monthly-plan record instead.',
+      );
+    }
 
     const oldShape: TransactionShape = {
       type: current.type,
@@ -422,6 +458,12 @@ export async function update(
     current.toWalletId = nextShape.toWalletId;
     current.categoryId = nextShape.categoryId;
     current.occurredAt = nextShape.occurredAt;
+    // A deleted plan leaves scheduleMonth behind as read-only historical provenance. If the user
+    // later edits that now-standalone ledger row, it becomes an ordinary transaction and the old
+    // obligation month no longer reliably describes it.
+    if (!current.monthlyPlanId && !current.liabilityId && current.scheduleMonth) {
+      current.scheduleMonth = null;
+    }
     if (has('note')) current.note = dto.note?.trim() || null;
     await manager.save(Transaction, current);
   });
@@ -436,6 +478,11 @@ export async function remove(ownerId: string, id: string): Promise<void> {
       lock: { mode: 'pessimistic_write' },
     });
     if (!transaction) throw new NotFoundError('Transaction not found.');
+    if (transaction.liabilityId || transaction.monthlyPlanId) {
+      throw new ConflictError(
+        'Monthly-plan and liability-payment transactions cannot be deleted from the transaction ledger. Reverse the payment or monthly-plan record instead.',
+      );
+    }
     storedReceiptUrl = transaction.receiptUrl;
 
     await applyEffect(manager, ownerId, transaction, -1);
@@ -462,7 +509,13 @@ export async function attachReceipt(
     await manager.update(Transaction, { id, userId: ownerId }, { receiptUrl: fileUrl });
     const updatedTransaction = await manager.findOne(Transaction, {
       where: { id, userId: ownerId },
-      relations: { wallet: true, toWallet: true, category: true },
+      relations: {
+        wallet: true,
+        toWallet: true,
+        category: true,
+        liability: true,
+        monthlyPlan: true,
+      },
     });
     if (!updatedTransaction) throw new NotFoundError('Transaction not found.');
     return { previousReceiptUrl, transaction: toPublicTransaction(updatedTransaction) };

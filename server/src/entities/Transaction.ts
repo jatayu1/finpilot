@@ -12,6 +12,8 @@ import {
 import { User } from './User';
 import { Wallet } from './Wallet';
 import { Category } from './Category';
+import { Liability } from './Liability';
+import { MonthlyPlan } from './MonthlyPlan';
 
 // What kind of money movement this transaction represents.
 export enum TransactionType {
@@ -29,10 +31,17 @@ export enum TransactionType {
 @Index(['userId', 'occurredAt'])
 @Index(['walletId'])
 @Index(['categoryId'])
+@Index(['liabilityId'])
+@Index(['monthlyPlanId', 'scheduleMonth'])
 // DB-level guarantee (rule #8 / BR-1): only an ADJUSTMENT may be signed/zero; every other type
 // must have a positive amount. A backstop behind the DTO validation — the rule holds even if a
 // bug ever bypasses the service.
 @Check(`"type" = 'ADJUSTMENT' OR "amount" > 0`)
+@Check(`"liabilityId" IS NULL OR "type" = 'EXPENSE'`)
+@Check(
+  `"monthlyPlanId" IS NULL OR (` +
+    `"scheduleMonth" IS NOT NULL AND "type" IN ('INCOME', 'EXPENSE'))`,
+)
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -71,6 +80,28 @@ export class Transaction {
   @ManyToOne(() => Category, { nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'categoryId' })
   category!: Category | null;
+
+  // Only the liability repayment flow can set this link. If a manual liability is deleted,
+  // retain the expense in the ledger and detach it rather than deleting financial history.
+  @Column({ type: 'uuid', nullable: true })
+  liabilityId!: string | null;
+
+  @ManyToOne(() => Liability, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'liabilityId' })
+  liability!: Liability | null;
+
+  // Provenance for an explicitly recorded monthly plan. scheduleMonth is intentionally separate
+  // from occurredAt: a September bill can be paid a few days early or late and still satisfy September.
+  @Column({ type: 'uuid', nullable: true })
+  monthlyPlanId!: string | null;
+
+  @ManyToOne(() => MonthlyPlan, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'monthlyPlanId' })
+  monthlyPlan!: MonthlyPlan | null;
+
+  // Stored internally as YYYY-MM-01 and exposed by the API as YYYY-MM.
+  @Column({ type: 'date', nullable: true })
+  scheduleMonth!: string | null;
 
   @Column({ type: 'enum', enum: TransactionType })
   type!: TransactionType;

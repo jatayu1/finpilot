@@ -3,6 +3,9 @@ import { AppDataSource } from '../config/data-source';
 import { ValidationError, NotFoundError } from '../common/AppError';
 import { env } from '../config/env';
 import { ChangePasswordDto, UpdateMeDto } from '../dto/user.dto';
+import { Asset } from '../entities/Asset';
+import { Liability } from '../entities/Liability';
+import { MonthlyPlan } from '../entities/MonthlyPlan';
 import { User, UserRole, UserStatus } from '../entities/User';
 import { localStorageService } from './localStorage.service';
 
@@ -41,15 +44,20 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
     );
   }
 
-  const repository = AppDataSource.getRepository(User);
   const patch: Partial<Pick<User, 'fullName' | 'baseCurrency'>> = {};
 
   if (dto.fullName !== undefined) {
+    if (typeof dto.fullName !== 'string') {
+      throw new ValidationError('fullName must be a string.');
+    }
     const fullName = dto.fullName.trim();
     if (!fullName) throw new ValidationError('fullName cannot be empty.');
     patch.fullName = fullName;
   }
   if (dto.baseCurrency !== undefined) {
+    if (typeof dto.baseCurrency !== 'string') {
+      throw new ValidationError('baseCurrency must be a 3-letter ISO code.');
+    }
     const currency = dto.baseCurrency.trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(currency)) {
       throw new ValidationError('baseCurrency must be a 3-letter ISO code.');
@@ -57,14 +65,45 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
     patch.baseCurrency = currency;
   }
 
-  if (Object.keys(patch).length > 0) {
-    // A column-scoped update cannot overwrite role/status/password/avatar changes made concurrently.
-    const result = await repository.update({ id: userId }, patch);
-    if (result.affected === 0) throw new NotFoundError('User not found.');
-  }
-  const user = await repository.findOne({ where: { id: userId } });
-  if (!user) throw new NotFoundError('User not found.');
-  return toPublicProfile(user);
+  return AppDataSource.transaction(async (manager) => {
+    // The lock makes the portfolio-existence check and currency update one atomic decision.
+    // Portfolio inserts also need a key-share lock on this referenced user row, so they cannot
+    // race a currency change and leave an existing implicit-currency value reinterpreted.
+    const user = await manager.findOne(User, {
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!user) throw new NotFoundError('User not found.');
+
+    if (
+      patch.baseCurrency !== undefined &&
+      patch.baseCurrency !== user.baseCurrency.trim().toUpperCase()
+    ) {
+      const hasAssets = await manager.getRepository(Asset).exists({ where: { userId } });
+      const hasLiabilities = await manager.getRepository(Liability).exists({ where: { userId } });
+      const hasMonthlyPlans = await manager
+        .getRepository(MonthlyPlan)
+        .exists({ where: { userId } });
+      if (hasAssets || hasLiabilities) {
+        throw new ValidationError(
+          'baseCurrency cannot be changed while portfolio assets or liabilities exist. Delete those records before changing currency.',
+        );
+      }
+      if (hasMonthlyPlans) {
+        throw new ValidationError(
+          'baseCurrency cannot be changed while monthly plans exist. Delete those records before changing currency.',
+        );
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      // A column-scoped update cannot overwrite role/status/password/avatar changes made concurrently.
+      await manager.update(User, { id: userId }, patch);
+    }
+    const updatedUser = await manager.findOne(User, { where: { id: userId } });
+    if (!updatedUser) throw new NotFoundError('User not found.');
+    return toPublicProfile(updatedUser);
+  });
 }
 
 /** Attach a newly-uploaded local image, or pass null to remove the current avatar. */

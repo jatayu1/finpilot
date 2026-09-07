@@ -1,4 +1,6 @@
 export * as walletsApi from './wallets.api';
+export * as portfolioApi from './portfolio.api';
+export * as monthlyPlansApi from './monthlyPlans.api';
 export * as categoriesApi from './categories.api';
 export * as transactionsApi from './transactions.api';
 export * as budgetsApi from './budgets.api';

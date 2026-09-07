@@ -7,6 +7,7 @@ import { assertActiveEngagement } from './engagement.service';
 import * as goalService from './goal.service';
 import * as reportService from './report.service';
 import * as transactionService from './transaction.service';
+import * as portfolioService from './portfolio.service';
 
 export async function listClients(advisorId: string) {
   const engagements = await AppDataSource.getRepository(Engagement).find({
@@ -57,4 +58,9 @@ export async function listMemberBudgets(advisorId: string, memberId: string) {
 export async function listMemberGoals(advisorId: string, memberId: string) {
   await assertActiveEngagement(advisorId, memberId);
   return goalService.listForOwner(memberId);
+}
+
+export async function getMemberPortfolio(advisorId: string, memberId: string) {
+  await assertActiveEngagement(advisorId, memberId);
+  return portfolioService.snapshotForOwner(memberId);
 }

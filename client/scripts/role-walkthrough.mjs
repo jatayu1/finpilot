@@ -3,6 +3,7 @@ import process from 'node:process';
 import { chromium } from 'playwright-core';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://localhost:5176';
+const apiBaseUrl = (process.env.E2E_API_BASE_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
 const executableCandidates = [
   process.env.PLAYWRIGHT_EXECUTABLE_PATH,
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -36,7 +37,9 @@ const roles = [
     pages: [
       ['/settings', 'Profile settings'],
       ['/accounts', 'Accounts'],
+      ['/portfolio', 'Portfolio'],
       ['/transactions', 'Transactions'],
+      ['/monthly-plan', 'Monthly income & expenses'],
       ['/budgets', 'Budgets'],
       ['/goals', 'Savings goals'],
       ['/engagements', 'My engagements'],
@@ -127,6 +130,711 @@ async function verifyAllWalletTypes(page) {
     const dialog = page.getByRole('dialog', { name: 'Delete account?' });
     await dialog.getByRole('button', { name: 'Delete account' }).click();
     await accountCard.waitFor({ state: 'detached' });
+  }
+}
+
+function moneyToMinorUnits(value) {
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value).trim());
+  assert(match, `Expected a scale-2 money string, received "${value}".`);
+  const [, sign, whole, fraction = ''] = match;
+  const minorUnits = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+  return sign === '-' ? -minorUnits : minorUnits;
+}
+
+function moneyFromMinorUnits(value) {
+  const negative = value < 0n;
+  const absolute = negative ? -value : value;
+  return `${negative ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+}
+
+function addMoney(...values) {
+  return moneyFromMinorUnits(values.reduce((total, value) => total + moneyToMinorUnits(value), 0n));
+}
+
+function subtractMoney(value, deduction) {
+  return moneyFromMinorUnits(moneyToMinorUnits(value) - moneyToMinorUnits(deduction));
+}
+
+function isApiResponse(response, method, path) {
+  return response.request().method() === method && new URL(response.url()).pathname === path;
+}
+
+async function responseData(response, description) {
+  assert(response.ok(), `${description} returned HTTP ${response.status()}.`);
+  const envelope = await response.json();
+  assert(envelope?.success === true, `${description} did not return a success envelope.`);
+  return envelope.data;
+}
+
+async function fetchApiData(page, path, description) {
+  const result = await page.evaluate(
+    async ({ apiRoot, requestPath }) => {
+      const token = localStorage.getItem('finpilot_token');
+      const response = await fetch(`${apiRoot}${requestPath}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      return { ok: response.ok, status: response.status, envelope: await response.json() };
+    },
+    { apiRoot: apiBaseUrl, requestPath: path },
+  );
+  assert(result.ok, `${description} returned HTTP ${result.status}.`);
+  assert(result.envelope?.success === true, `${description} did not return a success envelope.`);
+  return result.envelope.data;
+}
+
+function comparablePortfolioSnapshot(snapshot) {
+  return {
+    summary: snapshot.summary,
+    assets: [...snapshot.assets].sort((left, right) => left.id.localeCompare(right.id)),
+    liabilities: [...snapshot.liabilities].sort((left, right) => left.id.localeCompare(right.id)),
+  };
+}
+
+function comparableWallets(wallets) {
+  return wallets
+    .map(({ id, name, type, balance, currency }) => ({ id, name, type, balance, currency }))
+    .sort((left, right) => left.id.localeCompare(right.id));
+}
+
+async function cleanupLiabilityPayments(page, liabilityId, transactionIds, markers) {
+  if (!liabilityId) return;
+  const result = await page.evaluate(
+    async ({ apiRoot, targetLiabilityId, knownIds, noteMarkers }) => {
+      const token = localStorage.getItem('finpilot_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const ids = new Set(knownIds.filter(Boolean));
+
+      for (const marker of noteMarkers) {
+        const query = new URLSearchParams({ q: marker, page: '1', pageSize: '100' });
+        const response = await fetch(`${apiRoot}/transactions?${query}`, { headers });
+        if (!response.ok) return [{ ok: false, status: response.status }];
+        const envelope = await response.json();
+        const rows = Array.isArray(envelope?.data) ? envelope.data : (envelope?.data?.data ?? []);
+        for (const transaction of rows) {
+          if (transaction.liabilityId === targetLiabilityId) ids.add(transaction.id);
+        }
+      }
+
+      const outcomes = [];
+      for (const transactionId of ids) {
+        const response = await fetch(
+          `${apiRoot}/portfolio/liabilities/${targetLiabilityId}/payments/${transactionId}`,
+          { method: 'DELETE', headers },
+        );
+        outcomes.push({ ok: response.ok, status: response.status });
+      }
+      return outcomes;
+    },
+    {
+      apiRoot: apiBaseUrl,
+      targetLiabilityId: liabilityId,
+      knownIds: transactionIds,
+      noteMarkers: markers,
+    },
+  );
+  assert(
+    result.every((item) => item.ok || item.status === 404),
+    'Could not clean up temporary liability payments.',
+  );
+}
+
+async function cleanupPortfolioRecords(page, recordType, id, names) {
+  const result = await page.evaluate(
+    async ({ apiRoot, recordType: type, recordId, recordNames }) => {
+      const token = localStorage.getItem('finpilot_token');
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const snapshotResponse = await fetch(`${apiRoot}/portfolio`, { headers });
+      if (!snapshotResponse.ok) return [{ ok: false, status: snapshotResponse.status }];
+      const snapshotEnvelope = await snapshotResponse.json();
+      const rows = snapshotEnvelope?.data?.[type] ?? [];
+      const ids = new Set(
+        rows
+          .filter(
+            (row) =>
+              row.id === recordId ||
+              (typeof row.name === 'string' && recordNames.includes(row.name)),
+          )
+          .map((row) => row.id),
+      );
+      if (recordId) ids.add(recordId);
+
+      return Promise.all(
+        [...ids].map(async (candidateId) => {
+          const response = await fetch(`${apiRoot}/portfolio/${type}/${candidateId}`, {
+            method: 'DELETE',
+            headers,
+          });
+          return { ok: response.ok, status: response.status };
+        }),
+      );
+    },
+    { apiRoot: apiBaseUrl, recordType, recordId: id, recordNames: names },
+  );
+  assert(
+    result.every((item) => item.ok || item.status === 404),
+    `Could not clean up temporary portfolio ${recordType}.`,
+  );
+}
+
+async function verifyPortfolioFlow(page) {
+  const initialResponsePromise = page.waitForResponse((response) =>
+    isApiResponse(response, 'GET', '/api/portfolio'),
+  );
+  await openAndVerify(page, '/portfolio', 'Portfolio');
+  const initialSnapshot = await responseData(
+    await initialResponsePromise,
+    'Initial portfolio snapshot',
+  );
+  const initialWallets = await fetchApiData(page, '/wallets', 'Initial portfolio account snapshot');
+  const suffix = Date.now().toString();
+  const assetName = `E2E vehicle ${suffix}`;
+  const editedAssetName = `${assetName} edited`;
+  const liabilityName = `E2E loan ${suffix}`;
+  const editedLiabilityName = `${liabilityName} edited`;
+  const customPaymentNote = `E2E custom liability payment ${suffix}`;
+  const monthlyPaymentNote = `E2E monthly liability payment ${suffix}`;
+  let assetId = null;
+  let liabilityId = null;
+  const liabilityPaymentIds = [];
+  let paymentPosts = 0;
+  const countPaymentPosts = (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === 'POST' &&
+      liabilityId &&
+      path === `/api/portfolio/liabilities/${liabilityId}/payments`
+    ) {
+      paymentPosts += 1;
+    }
+  };
+  page.on('request', countPaymentPosts);
+
+  async function currentNetWorth() {
+    const value = await page
+      .locator('.portfolio-net-worth [data-money-value]')
+      .first()
+      .getAttribute('data-money-value');
+    assert(value !== null, 'The portfolio net-worth UI did not expose a money value.');
+    return value;
+  }
+
+  try {
+    await page.getByRole('button', { name: 'Add asset', exact: true }).first().click();
+    const assetDialog = page.getByRole('dialog', { name: 'Add asset', exact: true });
+    await assetDialog.waitFor();
+    await assetDialog.locator('#asset-name').fill(assetName);
+    await assetDialog.locator('#asset-kind').selectOption('VEHICLE');
+    await assetDialog.locator('#asset-value').fill('123.45');
+    await assetDialog.locator('#asset-note').fill('Temporary browser walkthrough asset');
+
+    const createAssetResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'POST', '/api/portfolio/assets'),
+    );
+    const afterAssetResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await assetDialog.getByRole('button', { name: 'Add asset', exact: true }).click();
+    const createdAsset = await responseData(await createAssetResponse, 'Asset create');
+    assetId = createdAsset.id;
+    const afterAsset = await responseData(await afterAssetResponse, 'Post-asset snapshot');
+    await assetDialog.waitFor({ state: 'hidden' });
+    await page.getByText(assetName, { exact: true }).waitFor();
+    assert(
+      afterAsset.summary.assetCount === initialSnapshot.summary.assetCount + 1,
+      'Creating an asset did not increment the portfolio asset count.',
+    );
+    assert(
+      afterAsset.summary.netWorth === addMoney(initialSnapshot.summary.netWorth, '123.45'),
+      'Creating an asset did not add its exact value to net worth.',
+    );
+    assert(
+      (await currentNetWorth()) === afterAsset.summary.netWorth,
+      'The net-worth UI did not refresh after creating an asset.',
+    );
+
+    const assetCard = page.locator('article.portfolio-record').filter({ hasText: assetName });
+    await assetCard.getByRole('button', { name: `Edit ${assetName}`, exact: true }).click();
+    const editAssetDialog = page.getByRole('dialog', { name: 'Edit asset', exact: true });
+    await editAssetDialog.locator('#asset-name').fill(editedAssetName);
+    await editAssetDialog.locator('#asset-kind').selectOption('INVESTMENT');
+    await editAssetDialog.locator('#asset-value').fill('150.25');
+    const editAssetResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'PATCH', `/api/portfolio/assets/${assetId}`),
+    );
+    const afterAssetEditResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await editAssetDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const editedAsset = await responseData(await editAssetResponse, 'Asset update');
+    assert(
+      editedAsset.name === editedAssetName && editedAsset.value === '150.25',
+      'The asset update response did not contain the edited values.',
+    );
+    const afterAssetEdit = await responseData(
+      await afterAssetEditResponse,
+      'Post-asset-update snapshot',
+    );
+    await editAssetDialog.waitFor({ state: 'hidden' });
+    await page.getByText(editedAssetName, { exact: true }).waitFor();
+    assert(
+      afterAssetEdit.summary.netWorth === addMoney(initialSnapshot.summary.netWorth, '150.25'),
+      'Editing an asset did not replace its contribution to net worth.',
+    );
+
+    await page.getByRole('button', { name: 'Add liability', exact: true }).first().click();
+    const liabilityDialog = page.getByRole('dialog', { name: 'Add liability', exact: true });
+    await liabilityDialog.waitFor();
+    await liabilityDialog.locator('#liability-name').fill(liabilityName);
+    await liabilityDialog.locator('#liability-kind').selectOption('LOAN');
+    await liabilityDialog.locator('#liability-balance').fill('50.25');
+    await liabilityDialog.locator('#liability-monthly-payment').fill('20.00');
+    await liabilityDialog
+      .locator('#liability-note')
+      .fill('Temporary browser walkthrough liability');
+
+    const createLiabilityResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'POST', '/api/portfolio/liabilities'),
+    );
+    const afterLiabilityResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await liabilityDialog.getByRole('button', { name: 'Add liability', exact: true }).click();
+    const createdLiability = await responseData(await createLiabilityResponse, 'Liability create');
+    liabilityId = createdLiability.id;
+    const afterLiability = await responseData(
+      await afterLiabilityResponse,
+      'Post-liability snapshot',
+    );
+    await liabilityDialog.waitFor({ state: 'hidden' });
+    await page.getByText(liabilityName, { exact: true }).waitFor();
+    assert(
+      afterLiability.summary.liabilityCount === initialSnapshot.summary.liabilityCount + 1,
+      'Creating a liability did not increment the portfolio liability count.',
+    );
+    assert(
+      afterLiability.summary.netWorth === addMoney(initialSnapshot.summary.netWorth, '100.00'),
+      'Creating a liability did not subtract its exact balance from net worth.',
+    );
+    assert(
+      (await currentNetWorth()) === afterLiability.summary.netWorth,
+      'The net-worth UI did not refresh after creating a liability.',
+    );
+
+    const liabilityCard = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: liabilityName });
+    await liabilityCard.getByRole('button', { name: `Edit ${liabilityName}`, exact: true }).click();
+    const editLiabilityDialog = page.getByRole('dialog', {
+      name: 'Edit liability',
+      exact: true,
+    });
+    await editLiabilityDialog.locator('#liability-name').fill(editedLiabilityName);
+    await editLiabilityDialog.locator('#liability-kind').selectOption('CREDIT_CARD');
+    await editLiabilityDialog.locator('#liability-balance').fill('60.25');
+    const editLiabilityResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'PATCH', `/api/portfolio/liabilities/${liabilityId}`),
+    );
+    const afterLiabilityEditResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await editLiabilityDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const editedLiability = await responseData(await editLiabilityResponse, 'Liability update');
+    assert(
+      editedLiability.name === editedLiabilityName && editedLiability.balance === '60.25',
+      'The liability update response did not contain the edited values.',
+    );
+    const afterLiabilityEdit = await responseData(
+      await afterLiabilityEditResponse,
+      'Post-liability-update snapshot',
+    );
+    await editLiabilityDialog.waitFor({ state: 'hidden' });
+    await page.getByText(editedLiabilityName, { exact: true }).waitFor();
+    const editedLiabilityEstimate = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName })
+      .locator('.liability-payoff-estimate');
+    await editedLiabilityEstimate.getByText('4 EMIs left', { exact: true }).waitFor();
+    await editedLiabilityEstimate.getByText(/^\d{2}\/\d{2}$/).waitFor();
+    assert(
+      afterLiabilityEdit.summary.netWorth === addMoney(initialSnapshot.summary.netWorth, '90.00'),
+      'Editing a liability did not replace its subtraction from net worth.',
+    );
+
+    const paymentWallet = initialWallets.find(
+      (wallet) =>
+        wallet.currency.trim().toUpperCase() ===
+        afterLiabilityEdit.summary.currency.trim().toUpperCase(),
+    );
+    assert(paymentWallet, 'The seeded member has no base-currency account for repayment E2E.');
+
+    const editedLiabilityCardForPayment = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName });
+    await editedLiabilityCardForPayment
+      .getByRole('button', {
+        name: `Record a custom payment for ${editedLiabilityName}`,
+        exact: true,
+      })
+      .click();
+    const customDialog = page.getByRole('dialog', {
+      name: 'Record a custom payment',
+      exact: true,
+    });
+    await customDialog.locator('#liability-payment-wallet').selectOption(paymentWallet.id);
+    await customDialog.locator('#liability-payment-amount').fill('5.25');
+    await customDialog.locator('#liability-payment-note').fill(customPaymentNote);
+    await customDialog.getByText(/does not send money to the lender/i).waitFor();
+
+    const customPaymentResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'POST', `/api/portfolio/liabilities/${liabilityId}/payments`),
+    );
+    const afterCustomPortfolioResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    const afterCustomWalletsResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/wallets'),
+    );
+    const customSubmit = customDialog.getByRole('button', {
+      name: 'Record payment',
+      exact: true,
+    });
+    await customSubmit.evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    const customPayment = await responseData(
+      await customPaymentResponse,
+      'Custom liability payment',
+    );
+    liabilityPaymentIds.push(customPayment.transaction.id);
+    const afterCustomPortfolio = await responseData(
+      await afterCustomPortfolioResponse,
+      'Portfolio after custom liability payment',
+    );
+    const afterCustomWallets = await responseData(
+      await afterCustomWalletsResponse,
+      'Accounts after custom liability payment',
+    );
+    await customDialog.waitFor({ state: 'hidden' });
+    assert(paymentPosts === 1, `Double submit created ${paymentPosts} custom payment requests.`);
+    assert(
+      customPayment.transaction.amount === '5.25' &&
+        customPayment.transaction.note === customPaymentNote &&
+        customPayment.transaction.liabilityId === liabilityId &&
+        customPayment.transaction.liability?.name === editedLiabilityName,
+      'Custom repayment did not return the expected linked transaction context.',
+    );
+    assert(
+      customPayment.liability.balance === '55.00' &&
+        customPayment.liability.paidThisMonth === false &&
+        customPayment.liability.paidThisMonthAmount === '5.25',
+      'Custom partial repayment did not update the liability or monthly status exactly.',
+    );
+    assert(
+      afterCustomPortfolio.summary.netWorth === afterLiabilityEdit.summary.netWorth,
+      'A liability repayment changed net worth even though account and liability fell equally.',
+    );
+    assert(
+      afterCustomWallets.find((wallet) => wallet.id === paymentWallet.id)?.balance ===
+        subtractMoney(paymentWallet.balance, '5.25'),
+      'The custom liability payment did not debit the selected account exactly.',
+    );
+
+    const liabilityCardAfterCustom = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName });
+    await liabilityCardAfterCustom.getByText('EMI due', { exact: true }).waitFor();
+    await liabilityCardAfterCustom.getByText('4 EMIs left', { exact: true }).waitFor();
+    await liabilityCardAfterCustom
+      .locator('.liability-action-amount [data-money-value="14.75"]')
+      .waitFor();
+    await liabilityCardAfterCustom
+      .getByRole('button', {
+        name: `Record this month's EMI for ${editedLiabilityName}`,
+        exact: true,
+      })
+      .click();
+    const monthlyDialog = page.getByRole('dialog', {
+      name: "Record this month's EMI",
+      exact: true,
+    });
+    await monthlyDialog.locator('.liability-payment-amount [data-money-value="14.75"]').waitFor();
+    await monthlyDialog.locator('#liability-payment-wallet').selectOption(paymentWallet.id);
+    await monthlyDialog.locator('#liability-payment-note').fill(monthlyPaymentNote);
+
+    const monthlyPaymentResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'POST', `/api/portfolio/liabilities/${liabilityId}/payments`),
+    );
+    const afterMonthlyPortfolioResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    const afterMonthlyWalletsResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/wallets'),
+    );
+    await monthlyDialog.getByRole('button', { name: 'Record monthly EMI', exact: true }).click();
+    const monthlyPayment = await responseData(
+      await monthlyPaymentResponse,
+      'Monthly liability payment',
+    );
+    liabilityPaymentIds.push(monthlyPayment.transaction.id);
+    const afterMonthlyPortfolio = await responseData(
+      await afterMonthlyPortfolioResponse,
+      'Portfolio after monthly liability payment',
+    );
+    const afterMonthlyWallets = await responseData(
+      await afterMonthlyWalletsResponse,
+      'Accounts after monthly liability payment',
+    );
+    await monthlyDialog.waitFor({ state: 'hidden' });
+    assert(paymentPosts === 2, `Expected two repayment writes, received ${paymentPosts}.`);
+    assert(
+      monthlyPayment.transaction.amount === '14.75' &&
+        monthlyPayment.transaction.note === monthlyPaymentNote &&
+        monthlyPayment.transaction.liabilityId === liabilityId,
+      'Monthly repayment did not record only the remaining EMI target.',
+    );
+    assert(
+      monthlyPayment.liability.balance === '40.25' &&
+        monthlyPayment.liability.paidThisMonth === true &&
+        monthlyPayment.liability.paidThisMonthAmount === '20.00',
+      'Monthly repayment did not satisfy this month or preserve the exact balance.',
+    );
+    assert(
+      afterMonthlyPortfolio.summary.netWorth === afterLiabilityEdit.summary.netWorth,
+      'Completing the monthly EMI unexpectedly changed net worth.',
+    );
+    assert(
+      afterMonthlyWallets.find((wallet) => wallet.id === paymentWallet.id)?.balance ===
+        subtractMoney(paymentWallet.balance, '20.00'),
+      'The two liability payments did not debit the selected account by their exact total.',
+    );
+    await page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName })
+      .getByText('Paid this month', { exact: true })
+      .waitFor();
+    await page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName })
+      .getByText('3 EMIs left', { exact: true })
+      .waitFor();
+
+    const repaymentQuery = new URLSearchParams({
+      q: `liability payment ${suffix}`,
+      sort: 'createdAt:desc',
+      page: '1',
+      pageSize: '20',
+    });
+    await openAndVerify(page, `/transactions?${repaymentQuery}`, 'Transactions');
+    const customPaymentRow = page.locator('tbody tr').filter({ hasText: customPaymentNote });
+    const monthlyPaymentRow = page.locator('tbody tr').filter({ hasText: monthlyPaymentNote });
+    await customPaymentRow.waitFor();
+    await monthlyPaymentRow.waitFor();
+    await customPaymentRow
+      .locator('.transaction-liability-context')
+      .filter({ hasText: 'Liability payment' })
+      .filter({ hasText: editedLiabilityName })
+      .waitFor();
+    await monthlyPaymentRow
+      .locator('.transaction-liability-context')
+      .filter({ hasText: 'Monthly plan' })
+      .filter({ hasText: editedLiabilityName })
+      .waitFor();
+    for (const row of [customPaymentRow, monthlyPaymentRow]) {
+      assert(
+        (await row.getByRole('button', { name: /^Edit / }).count()) === 0,
+        'A managed liability transaction exposed the generic transaction editor.',
+      );
+      await row.getByRole('note', { name: /cannot be edited/i }).waitFor();
+    }
+
+    async function reversePayment(row, transactionId, label) {
+      const reversalResponse = page.waitForResponse((response) =>
+        isApiResponse(
+          response,
+          'DELETE',
+          `/api/portfolio/liabilities/${liabilityId}/payments/${transactionId}`,
+        ),
+      );
+      const walletsResponse = page.waitForResponse((response) =>
+        isApiResponse(response, 'GET', '/api/wallets'),
+      );
+      await row
+        .getByRole('button', { name: `Reverse payment for ${editedLiabilityName}`, exact: true })
+        .click();
+      const dialog = page.getByRole('dialog', {
+        name: 'Reverse liability payment?',
+        exact: true,
+      });
+      await dialog.getByText(/credits .*restores/i).waitFor();
+      await dialog.getByRole('button', { name: 'Reverse payment', exact: true }).click();
+      const reversal = await responseData(await reversalResponse, label);
+      const refreshedWallets = await responseData(
+        await walletsResponse,
+        `${label} account refresh`,
+      );
+      await row.waitFor({ state: 'detached' });
+      assert(
+        reversal.deleted === true && reversal.transactionId === transactionId,
+        `${label} did not return the expected reversal result.`,
+      );
+      return refreshedWallets;
+    }
+
+    const monthlyPlanId = monthlyPayment.transaction.monthlyPlanId;
+    assert(monthlyPlanId, 'The monthly liability payment did not retain monthly-plan provenance.');
+    const monthlyReversalResponse = page.waitForResponse((response) =>
+      isApiResponse(
+        response,
+        'DELETE',
+        `/api/monthly-plans/${monthlyPlanId}/records/${monthlyPayment.transaction.id}`,
+      ),
+    );
+    const monthlyWalletsResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/wallets'),
+    );
+    await monthlyPaymentRow
+      .getByRole('button', {
+        name: `Reverse monthly-plan record for ${monthlyPayment.transaction.title}`,
+        exact: true,
+      })
+      .click();
+    const monthlyReversalDialog = page.getByRole('dialog', {
+      name: 'Reverse monthly-plan record?',
+      exact: true,
+    });
+    await monthlyReversalDialog.getByText(/restores both/i).waitFor();
+    await monthlyReversalDialog
+      .getByRole('button', { name: 'Reverse record', exact: true })
+      .click();
+    const monthlyReversal = await responseData(
+      await monthlyReversalResponse,
+      'Monthly liability payment reversal',
+    );
+    await responseData(
+      await monthlyWalletsResponse,
+      'Monthly liability payment reversal account refresh',
+    );
+    await monthlyPaymentRow.waitFor({ state: 'detached' });
+    assert(
+      monthlyReversal.deleted === true &&
+        monthlyReversal.transactionId === monthlyPayment.transaction.id,
+      'Monthly liability payment reversal did not return the expected result.',
+    );
+    const walletsAfterBothReversals = await reversePayment(
+      customPaymentRow,
+      customPayment.transaction.id,
+      'Custom liability payment reversal',
+    );
+    assert(
+      JSON.stringify(comparableWallets(walletsAfterBothReversals)) ===
+        JSON.stringify(comparableWallets(initialWallets)),
+      'Reversing both liability payments did not restore the original account snapshot.',
+    );
+
+    const restoredPortfolioResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await openAndVerify(page, '/portfolio', 'Portfolio');
+    const restoredPortfolio = await responseData(
+      await restoredPortfolioResponse,
+      'Portfolio after liability payment reversals',
+    );
+    const restoredLiability = restoredPortfolio.liabilities.find(({ id }) => id === liabilityId);
+    assert(
+      restoredLiability?.balance === '60.25' &&
+        restoredLiability.paidThisMonth === false &&
+        restoredLiability.paidThisMonthAmount === '0.00',
+      'Reversing both payments did not restore the liability and its monthly status.',
+    );
+    assert(
+      restoredPortfolio.summary.netWorth === afterLiabilityEdit.summary.netWorth,
+      'Payment reversal did not preserve the original net-worth effect.',
+    );
+
+    const editedAssetCard = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedAssetName });
+    const deleteAssetResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'DELETE', `/api/portfolio/assets/${assetId}`),
+    );
+    const afterAssetDeleteResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await editedAssetCard
+      .getByRole('button', { name: `Delete ${editedAssetName}`, exact: true })
+      .click();
+    const deleteAssetDialog = page.getByRole('dialog', { name: 'Delete asset?', exact: true });
+    await deleteAssetDialog.getByRole('button', { name: 'Delete asset', exact: true }).click();
+    await responseData(await deleteAssetResponse, 'Asset delete');
+    assetId = null;
+    await responseData(await afterAssetDeleteResponse, 'Post-asset-delete snapshot');
+    await editedAssetCard.waitFor({ state: 'detached' });
+
+    const editedLiabilityCard = page
+      .locator('article.portfolio-record')
+      .filter({ hasText: editedLiabilityName });
+    const deleteLiabilityResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'DELETE', `/api/portfolio/liabilities/${liabilityId}`),
+    );
+    const finalSnapshotResponse = page.waitForResponse((response) =>
+      isApiResponse(response, 'GET', '/api/portfolio'),
+    );
+    await editedLiabilityCard
+      .getByRole('button', { name: `Delete ${editedLiabilityName}`, exact: true })
+      .click();
+    const deleteLiabilityDialog = page.getByRole('dialog', {
+      name: 'Delete liability?',
+      exact: true,
+    });
+    await deleteLiabilityDialog
+      .getByRole('button', { name: 'Delete liability', exact: true })
+      .click();
+    await responseData(await deleteLiabilityResponse, 'Liability delete');
+    liabilityId = null;
+    const finalSnapshot = await responseData(
+      await finalSnapshotResponse,
+      'Final portfolio snapshot',
+    );
+    await editedLiabilityCard.waitFor({ state: 'detached' });
+
+    assert(
+      JSON.stringify(comparablePortfolioSnapshot(finalSnapshot)) ===
+        JSON.stringify(comparablePortfolioSnapshot(initialSnapshot)),
+      'The reversible portfolio flow did not restore the original snapshot.',
+    );
+    assert(
+      (await currentNetWorth()) === initialSnapshot.summary.netWorth,
+      'The net-worth UI did not return to its original value after cleanup.',
+    );
+  } finally {
+    page.off('request', countPaymentPosts);
+    let paymentCleanupFailure = null;
+    try {
+      await cleanupLiabilityPayments(page, liabilityId, liabilityPaymentIds, [
+        customPaymentNote,
+        monthlyPaymentNote,
+      ]);
+    } catch (error) {
+      // Keep the temporary liability attached if reversal failed; deleting it would strand the
+      // account debit as an ordinary transaction and make a safe retry impossible.
+      paymentCleanupFailure = error;
+    }
+    const cleanupTasks = [
+      cleanupPortfolioRecords(page, 'assets', assetId, [assetName, editedAssetName]),
+    ];
+    if (!paymentCleanupFailure) {
+      cleanupTasks.push(
+        cleanupPortfolioRecords(page, 'liabilities', liabilityId, [
+          liabilityName,
+          editedLiabilityName,
+        ]),
+      );
+    }
+    const cleanupResults = await Promise.allSettled(cleanupTasks);
+    const cleanupFailure = cleanupResults.find((result) => result.status === 'rejected');
+    if (cleanupFailure?.status === 'rejected') throw cleanupFailure.reason;
+    if (paymentCleanupFailure) throw paymentCleanupFailure;
   }
 }
 
@@ -483,6 +1191,64 @@ async function verifyProfileMediaControls(page, role) {
   }
 }
 
+async function verifyAdvisorPortfolioPanel(page) {
+  await openAndVerify(page, '/advisor/clients', 'Active clients');
+  const openClient = page.getByRole('link', { name: 'Open read-only view', exact: true }).first();
+  await openClient.waitFor();
+
+  const portfolioResponsePromise = page.waitForResponse((response) => {
+    const path = new URL(response.url()).pathname;
+    return (
+      response.request().method() === 'GET' &&
+      /^\/api\/advisor\/members\/[^/]+\/portfolio$/.test(path)
+    );
+  });
+  await openClient.click();
+  await expectHeading(page, 'Client finance view');
+  const snapshot = await responseData(
+    await portfolioResponsePromise,
+    'Advisor read-only portfolio snapshot',
+  );
+
+  await page
+    .getByText(/Read-only .* assets, liabilities, and net worth\./i)
+    .first()
+    .waitFor();
+  const portfolioHeading = page.getByRole('heading', {
+    name: 'Portfolio & net worth',
+    exact: true,
+  });
+  await portfolioHeading.waitFor();
+  const portfolioSection = portfolioHeading.locator('xpath=ancestor::section[1]');
+  const netWorthCard = portfolioSection
+    .getByText('Net worth', { exact: true })
+    .locator('xpath=ancestor::section[1]');
+  const displayedNetWorth = await netWorthCard
+    .locator('[data-money-value]')
+    .getAttribute('data-money-value');
+  assert(
+    displayedNetWorth === snapshot.summary.netWorth,
+    'The advisor portfolio panel did not render the server-calculated net worth.',
+  );
+
+  await portfolioSection.getByRole('heading', { name: 'Assets', exact: true }).waitFor();
+  await portfolioSection.getByRole('heading', { name: 'Liabilities', exact: true }).waitFor();
+  if (snapshot.assets.length) {
+    await portfolioSection.getByText(snapshot.assets[0].name, { exact: true }).waitFor();
+  } else {
+    await portfolioSection.getByText('No assets recorded.', { exact: true }).waitFor();
+  }
+  if (snapshot.liabilities.length) {
+    await portfolioSection.getByText(snapshot.liabilities[0].name, { exact: true }).waitFor();
+  } else {
+    await portfolioSection.getByText('No liabilities recorded.', { exact: true }).waitFor();
+  }
+  assert(
+    (await portfolioSection.getByRole('button', { name: /^(Add|Edit|Delete)/ }).count()) === 0,
+    'The advisor read-only portfolio panel exposed a finance write control.',
+  );
+}
+
 const browser = await chromium.launch({ executablePath, headless: true });
 try {
   for (const account of roles) {
@@ -492,15 +1258,19 @@ try {
     await verifyProfileMediaControls(page, account.role);
     if (account.role === 'MEMBER') {
       await verifyAllWalletTypes(page);
+      await verifyPortfolioFlow(page);
       await verifyReceiptMediaControls(page);
     }
+    if (account.role === 'ADVISOR') await verifyAdvisorPortfolioPanel(page);
     for (const [path, heading] of account.pages) await openAndVerify(page, path, heading);
     console.log(
       `${account.role}: login, redirect, dashboard, and planned route walkthrough passed.`,
     );
     await context.close();
   }
-  console.log('Browser walkthrough passed for all three seeded roles and all four wallet types.');
+  console.log(
+    'Browser walkthrough passed for all three seeded roles, wallet types, and portfolio access.',
+  );
 } finally {
   await browser.close();
 }

@@ -61,3 +61,14 @@ export async function memberGoals(req: Request, res: Response, next: NextFunctio
     next(error);
   }
 }
+
+export async function memberPortfolio(req: Request, res: Response, next: NextFunction) {
+  try {
+    ok(
+      res,
+      await advisorMembersService.getMemberPortfolio(req.user!.id, req.params.memberId as string),
+    );
+  } catch (error) {
+    next(error);
+  }
+}

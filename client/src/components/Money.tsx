@@ -1,5 +1,6 @@
 import type { HTMLAttributes } from 'react';
 import type { MoneyAmount } from '../types';
+import { formatMoneyAmount } from '../utils/formatMoney';
 
 export interface MoneyProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
   amount: MoneyAmount | number | null | undefined;
@@ -23,17 +24,8 @@ export function Money({
     return <span {...spanProps}>{fallback}</span>;
   }
 
-  const displayValue = typeof amount === 'number' ? amount : Number(amount);
-  if (!Number.isFinite(displayValue)) {
-    return <span {...spanProps}>{fallback}</span>;
-  }
-
-  const formatted = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(displayValue);
+  const formatted = formatMoneyAmount(amount, currency, locale);
+  if (formatted === null) return <span {...spanProps}>{fallback}</span>;
 
   return (
     <span {...spanProps} data-money-value={String(amount)}>

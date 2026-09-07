@@ -3,12 +3,16 @@ import bcrypt from 'bcrypt';
 import { In, IsNull } from 'typeorm';
 import { AppDataSource } from '../config/data-source';
 import { env } from '../config/env';
+import { portfolioToday } from '../dto/portfolio.dto';
 import { AdvisorApplication, AdvisorApplicationStatus } from '../entities/AdvisorApplication';
 import { AdvisorProfile } from '../entities/AdvisorProfile';
+import { Asset, AssetKind } from '../entities/Asset';
 import { Budget } from '../entities/Budget';
 import { Category, CategoryKind } from '../entities/Category';
 import { Engagement, EngagementStatus } from '../entities/Engagement';
 import { Goal, GoalStatus } from '../entities/Goal';
+import { Liability, LiabilityKind } from '../entities/Liability';
+import { MonthlyPlan, MonthlyPlanKind, MonthlyPlanType } from '../entities/MonthlyPlan';
 import { Payment, PaymentStatus, PaymentType } from '../entities/Payment';
 import {
   Recommendation,
@@ -21,6 +25,8 @@ import { Transaction, TransactionType } from '../entities/Transaction';
 import { User, UserRole, UserStatus } from '../entities/User';
 import { Wallet, WalletType } from '../entities/Wallet';
 import * as goalService from '../services/goal.service';
+import * as monthlyPlanService from '../services/monthlyPlan.service';
+import * as portfolioService from '../services/portfolio.service';
 import * as transactionService from '../services/transaction.service';
 import * as walletService from '../services/wallet.service';
 
@@ -115,7 +121,7 @@ interface SeedTransaction {
   occurredAt: string;
 }
 
-async function ensureTransaction(ownerId: string, seed: SeedTransaction): Promise<void> {
+async function ensureTransaction(ownerId: string, seed: SeedTransaction): Promise<Transaction> {
   const repository = AppDataSource.getRepository(Transaction);
   const existing = await repository.findOne({
     where: { userId: ownerId, title: seed.title },
@@ -123,7 +129,7 @@ async function ensureTransaction(ownerId: string, seed: SeedTransaction): Promis
   });
 
   if (!existing) {
-    await transactionService.create(ownerId, {
+    const created = await transactionService.create(ownerId, {
       type: seed.type,
       amount: seed.amount,
       title: seed.title,
@@ -133,8 +139,12 @@ async function ensureTransaction(ownerId: string, seed: SeedTransaction): Promis
       categoryId: seed.categoryId,
       occurredAt: seed.occurredAt,
     });
-    return;
+    return repository.findOneByOrFail({ id: created.id });
   }
+
+  // A recorded monthly-plan or liability-payment row is protected from generic mutation. The demo
+  // fixture owns those fields after linking, so a rerun keeps the already-correct ledger row intact.
+  if (existing.monthlyPlanId || existing.liabilityId) return existing;
 
   // Reusing update proves the same undo-old/apply-new path used by the API and keeps a rerun
   // balance-neutral even if the demo fixture's dates or fields were partially edited.
@@ -148,6 +158,47 @@ async function ensureTransaction(ownerId: string, seed: SeedTransaction): Promis
     categoryId: seed.categoryId ?? null,
     occurredAt: seed.occurredAt,
   });
+  return repository.findOneByOrFail({ id: existing.id });
+}
+
+interface SeedMonthlyPlan {
+  type: MonthlyPlanType;
+  kind: MonthlyPlanKind;
+  title: string;
+  amount: string;
+  dueDay: number;
+  startMonth: string;
+  defaultWalletId: string;
+  categoryId: string;
+  note: string;
+}
+
+async function ensureMonthlyPlan(ownerId: string, seed: SeedMonthlyPlan): Promise<MonthlyPlan> {
+  const repository = AppDataSource.getRepository(MonthlyPlan);
+  const existing = await repository.findOne({ where: { userId: ownerId, title: seed.title } });
+  if (!existing) {
+    const created = await monthlyPlanService.create(ownerId, {
+      ...seed,
+      endMonth: null,
+      isActive: true,
+    });
+    return repository.findOneByOrFail({ id: created.id });
+  }
+  if (existing.type !== seed.type || existing.kind !== seed.kind || existing.liabilityId) {
+    throw new Error(`Demo monthly plan has an incompatible existing shape: ${seed.title}`);
+  }
+  await monthlyPlanService.update(ownerId, existing.id, {
+    title: seed.title,
+    amount: seed.amount,
+    dueDay: seed.dueDay,
+    startMonth: seed.startMonth,
+    endMonth: null,
+    isActive: true,
+    defaultWalletId: seed.defaultWalletId,
+    categoryId: seed.categoryId,
+    note: seed.note,
+  });
+  return repository.findOneByOrFail({ id: existing.id });
 }
 
 async function ensureGoal(
@@ -178,6 +229,66 @@ async function ensureGoal(
   goal.targetDate = null;
   goal.status = status;
   return repository.save(goal);
+}
+
+async function ensureAsset(
+  userId: string,
+  name: string,
+  kind: AssetKind,
+  value: string,
+  asOf: string,
+  note: string,
+): Promise<Asset> {
+  const repository = AppDataSource.getRepository(Asset);
+  const existing = await repository.findOne({ where: { userId, name } });
+  if (!existing) {
+    const created = await portfolioService.createAsset(userId, {
+      name,
+      kind,
+      value,
+      asOf,
+      note,
+    });
+    const seeded = await repository.findOne({ where: { id: created.id } });
+    if (!seeded) throw new Error(`Failed to reload seeded asset: ${name}`);
+    return seeded;
+  }
+  await portfolioService.updateAsset(userId, existing.id, { kind, value, asOf, note });
+  return (await repository.findOne({ where: { id: existing.id } }))!;
+}
+
+async function ensureLiability(
+  userId: string,
+  name: string,
+  kind: LiabilityKind,
+  balance: string,
+  monthlyPayment: string,
+  asOf: string,
+  note: string,
+): Promise<Liability> {
+  const repository = AppDataSource.getRepository(Liability);
+  const existing = await repository.findOne({ where: { userId, name } });
+  if (!existing) {
+    const created = await portfolioService.createLiability(userId, {
+      name,
+      kind,
+      balance,
+      monthlyPayment,
+      asOf,
+      note,
+    });
+    const seeded = await repository.findOne({ where: { id: created.id } });
+    if (!seeded) throw new Error(`Failed to reload seeded liability: ${name}`);
+    return seeded;
+  }
+  await portfolioService.updateLiability(userId, existing.id, {
+    kind,
+    balance,
+    monthlyPayment,
+    asOf,
+    note,
+  });
+  return (await repository.findOne({ where: { id: existing.id } }))!;
 }
 
 async function ensureAdvisorFoundation(
@@ -351,14 +462,16 @@ async function seed(): Promise<void> {
 
     const salary = await ensureSystemCategory('Salary', CategoryKind.INCOME);
     const groceries = await ensureSystemCategory('Food & Groceries', CategoryKind.EXPENSE);
+    const utilities = await ensureSystemCategory('Utilities & Bills', CategoryKind.EXPENSE);
     await ensureSystemCategory('Transport', CategoryKind.EXPENSE);
 
     const bank = await ensureWallet(member.id, 'Demo Bank Account', WalletType.BANK);
     const cash = await ensureWallet(member.id, 'Demo Cash Wallet', WalletType.CASH);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = portfolioToday();
+    const ledgerToday = new Date().toISOString().slice(0, 10);
     const currentMonth = `${today.slice(0, 7)}-01`;
-    await ensureTransaction(member.id, {
+    const salaryTransaction = await ensureTransaction(member.id, {
       title: '[Demo] Monthly salary',
       note: 'Seeded income transaction.',
       type: TransactionType.INCOME,
@@ -374,7 +487,35 @@ async function seed(): Promise<void> {
       amount: '3500.00',
       walletId: bank.id,
       categoryId: groceries.id,
-      occurredAt: today,
+      occurredAt: ledgerToday,
+    });
+
+    const salaryPlan = await ensureMonthlyPlan(member.id, {
+      type: MonthlyPlanType.INCOME,
+      kind: MonthlyPlanKind.SALARY,
+      title: '[Demo] Monthly salary',
+      amount: '50000.00',
+      dueDay: 1,
+      startMonth: today.slice(0, 7),
+      defaultWalletId: bank.id,
+      categoryId: salary.id,
+      note: 'Expected monthly salary; recorded manually when received.',
+    });
+    // Provenance only: the existing seeded transaction already changed the wallet exactly once.
+    await AppDataSource.getRepository(Transaction).update(
+      { id: salaryTransaction.id, userId: member.id },
+      { monthlyPlanId: salaryPlan.id, scheduleMonth: currentMonth },
+    );
+    await ensureMonthlyPlan(member.id, {
+      type: MonthlyPlanType.EXPENSE,
+      kind: MonthlyPlanKind.BILL,
+      title: '[Demo] Internet bill',
+      amount: '899.00',
+      dueDay: Number(today.slice(8, 10)),
+      startMonth: today.slice(0, 7),
+      defaultWalletId: bank.id,
+      categoryId: utilities.id,
+      note: 'Expected monthly bill; intentionally left due for the demo.',
     });
     await ensureTransaction(member.id, {
       title: '[Demo] Bank to cash transfer',
@@ -383,7 +524,7 @@ async function seed(): Promise<void> {
       amount: '5000.00',
       walletId: bank.id,
       toWalletId: cash.id,
-      occurredAt: today,
+      occurredAt: ledgerToday,
     });
     await ensureTransaction(member.id, {
       title: '[Demo] Cash reconciliation',
@@ -391,7 +532,7 @@ async function seed(): Promise<void> {
       type: TransactionType.ADJUSTMENT,
       amount: '-250.00',
       walletId: cash.id,
-      occurredAt: today,
+      occurredAt: ledgerToday,
     });
 
     if (
@@ -418,11 +559,30 @@ async function seed(): Promise<void> {
     await ensureGoal(member.id, '[Demo] Emergency fund', '20000.00', '5000.00', GoalStatus.ACTIVE);
     await ensureGoal(member.id, '[Demo] New laptop', '30000.00', '30000.00', GoalStatus.ACHIEVED);
 
+    await ensureAsset(
+      member.id,
+      '[Demo] Gold holding',
+      AssetKind.INVESTMENT,
+      '50000.00',
+      today,
+      'Manually valued portfolio asset in the member base currency.',
+    );
+    await ensureLiability(
+      member.id,
+      '[Demo] Education loan',
+      LiabilityKind.LOAN,
+      '20000.00',
+      '2500.00',
+      today,
+      'Outstanding balance entered manually in the member base currency.',
+    );
+
     const { profile, service } = await ensureAdvisorFoundation(admin, advisor);
     await ensureMarketplaceDemo(member, advisor, service, profile);
 
     const bankView = await walletService.getForOwner(member.id, bank.id);
     const cashView = await walletService.getForOwner(member.id, cash.id);
+    const portfolioView = await portfolioService.summaryForOwner(member.id);
     console.log('FinPilot demo seed is ready (safe to run again).');
     console.log(`Admin:   ${adminEmail} / ADMIN_PASSWORD from server/.env`);
     console.log(
@@ -430,6 +590,7 @@ async function seed(): Promise<void> {
     );
     console.log(`Member:  ${DEMO_CREDENTIALS.member.email} / ${DEMO_CREDENTIALS.member.password}`);
     console.log(`Demo balances: bank ${bankView.balance} INR; cash ${cashView.balance} INR.`);
+    console.log(`Demo net worth: ${portfolioView.netWorth} ${portfolioView.currency}.`);
     console.log('Payments are simulated; no real money was charged.');
   } finally {
     await AppDataSource.destroy();

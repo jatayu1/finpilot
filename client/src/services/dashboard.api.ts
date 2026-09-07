@@ -2,7 +2,7 @@ import { listBudgets } from './budgets.api';
 import { listGoals } from './goals.api';
 import { getSummary as getPeriodSummary } from './reports.api';
 import { listTransactions } from './transactions.api';
-import { listWallets } from './wallets.api';
+import { getNetWorthSummary } from './portfolio.api';
 import type { DashboardData } from '../types';
 
 // These are deliberately thin wrappers around the established finance services. The dashboard
@@ -19,8 +19,8 @@ export function getGoals() {
   return listGoals();
 }
 
-export function getWallets() {
-  return listWallets();
+export function getPortfolioSummary() {
+  return getNetWorthSummary();
 }
 
 export function getRecentTransactions(limit = 5) {
@@ -40,13 +40,13 @@ export function getTransactionsInRange(dateFrom: string, dateTo: string) {
 
 /** Convenience loader; pages may call the exported panel functions independently instead. */
 export async function getDashboardData(dateFrom: string, dateTo: string): Promise<DashboardData> {
-  const [summary, budgets, goals, recentTransactions, wallets] = await Promise.all([
+  const [summary, budgets, goals, recentTransactions, portfolioSummary] = await Promise.all([
     getSummary(dateFrom, dateTo),
     getBudgets(),
     getGoals(),
     getRecentTransactions(),
-    getWallets(),
+    getPortfolioSummary(),
   ]);
 
-  return { summary, budgets, goals, recentTransactions, wallets };
+  return { summary, budgets, goals, recentTransactions, portfolioSummary };
 }

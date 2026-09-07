@@ -46,6 +46,212 @@ export interface AdjustWalletInput {
   targetBalance: MoneyAmount;
 }
 
+export type AssetKind = 'PROPERTY' | 'VEHICLE' | 'INVESTMENT' | 'OTHER';
+
+export interface Asset {
+  id: UUID;
+  name: string;
+  kind: AssetKind;
+  value: MoneyAmount;
+  asOf: ISODate;
+  note: string | null;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface CreateAssetInput {
+  name: string;
+  kind: AssetKind;
+  value: MoneyAmount;
+  asOf: ISODate;
+  note?: string | null;
+}
+
+export type UpdateAssetInput = Partial<CreateAssetInput>;
+
+export type LiabilityKind = 'LOAN' | 'CREDIT_CARD' | 'OTHER';
+
+export interface Liability {
+  id: UUID;
+  name: string;
+  kind: LiabilityKind;
+  balance: MoneyAmount;
+  monthlyPayment: MoneyAmount | null;
+  monthlyPaymentDueDay: number | null;
+  paidThisMonth: boolean;
+  paidThisMonthAmount: MoneyAmount;
+  asOf: ISODate;
+  note: string | null;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface CreateLiabilityInput {
+  name: string;
+  kind: LiabilityKind;
+  balance: MoneyAmount;
+  monthlyPayment?: MoneyAmount | null;
+  monthlyPaymentDueDay?: number;
+  asOf: ISODate;
+  note?: string | null;
+}
+
+export type UpdateLiabilityInput = Partial<CreateLiabilityInput>;
+
+export type LiabilityPaymentMode = 'MONTHLY' | 'CUSTOM' | 'FULL';
+
+export interface CreateLiabilityPaymentInput {
+  mode: LiabilityPaymentMode;
+  walletId: UUID;
+  occurredAt: ISODate;
+  amount?: MoneyAmount;
+  note?: string | null;
+}
+
+export interface LiabilityPaymentResult {
+  liability: Liability;
+  transaction: FinanceTransaction;
+}
+
+export interface LiabilityPaymentReversalResult {
+  liability: Liability;
+  transactionId: UUID;
+  deleted: true;
+}
+
+export type MonthlyPlanType = 'INCOME' | 'EXPENSE';
+export type MonthlyPlanKind = 'SALARY' | 'EMI' | 'SUBSCRIPTION' | 'BILL' | 'OTHER';
+export type MonthlyPlanStatus =
+  'UPCOMING' | 'DUE' | 'OVERDUE' | 'RECORDED' | 'PAUSED' | 'ENDED' | 'COMPLETED';
+
+export interface MonthlyPlanMonthState {
+  month: string;
+  dueOn: ISODate;
+  status: MonthlyPlanStatus;
+  recordedAmount: MoneyAmount;
+  remainingAmount: MoneyAmount;
+  recordedThisMonth: boolean;
+}
+
+export interface MonthlyPlan {
+  id: UUID;
+  type: MonthlyPlanType;
+  kind: MonthlyPlanKind;
+  title: string;
+  amount: MoneyAmount;
+  dueDay: number;
+  startMonth: string;
+  endMonth: string | null;
+  isActive: boolean;
+  defaultWalletId: UUID | null;
+  categoryId: UUID | null;
+  liabilityId: UUID | null;
+  note: string | null;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+  defaultWallet?: Pick<Wallet, 'id' | 'name' | 'type' | 'currency'> | null;
+  category?: {
+    id: UUID;
+    name: string;
+    kind: CategoryKind;
+    isSystem: boolean;
+  } | null;
+  liability?: Pick<Liability, 'id' | 'name' | 'kind' | 'balance'> | null;
+  monthState: MonthlyPlanMonthState;
+}
+
+export interface MonthlyPlanSummary {
+  expectedIncome: MoneyAmount;
+  expectedExpense: MoneyAmount;
+  expectedRemainder: MoneyAmount;
+  activeCount: number;
+  dueCount: number;
+  recordedCount: number;
+}
+
+export interface MonthlyPlanSnapshot {
+  month: string;
+  currency: string;
+  summary: MonthlyPlanSummary;
+  plans: MonthlyPlan[];
+}
+
+export type MonthlyPlanLiabilityMode = 'EXISTING' | 'CREATE';
+
+export interface CreateMonthlyPlanInput {
+  type: MonthlyPlanType;
+  kind: MonthlyPlanKind;
+  title: string;
+  amount: MoneyAmount;
+  dueDay: number;
+  startMonth: string;
+  endMonth?: string | null;
+  isActive?: boolean;
+  defaultWalletId?: UUID | null;
+  categoryId?: UUID | null;
+  note?: string | null;
+  liabilityMode?: MonthlyPlanLiabilityMode;
+  liabilityId?: UUID;
+  liabilityName?: string;
+  liabilityKind?: LiabilityKind;
+  remainingInstallments?: number;
+  outstandingBalance?: MoneyAmount;
+}
+
+export type UpdateMonthlyPlanInput = Partial<
+  Pick<
+    CreateMonthlyPlanInput,
+    | 'title'
+    | 'amount'
+    | 'dueDay'
+    | 'startMonth'
+    | 'endMonth'
+    | 'isActive'
+    | 'defaultWalletId'
+    | 'categoryId'
+    | 'note'
+  >
+>;
+
+export type MonthlyPlanRecordMode = 'SCHEDULED' | 'CUSTOM' | 'FULL';
+
+export interface CreateMonthlyPlanRecordInput {
+  mode: MonthlyPlanRecordMode;
+  walletId: UUID;
+  scheduleMonth: string;
+  occurredAt: ISODate;
+  amount?: MoneyAmount;
+  note?: string | null;
+}
+
+export interface MonthlyPlanRecordResult {
+  plan: MonthlyPlan;
+  transaction: FinanceTransaction;
+}
+
+export interface MonthlyPlanRecordReversalResult {
+  plan: MonthlyPlan;
+  transactionId: UUID;
+  deleted: true;
+}
+
+export interface NetWorthSummary {
+  currency: string;
+  walletBalance: MoneyAmount;
+  assetValue: MoneyAmount;
+  liabilityBalance: MoneyAmount;
+  netWorth: MoneyAmount;
+  assetCount: number;
+  liabilityCount: number;
+  excludedWalletCount: number;
+}
+
+export interface PortfolioSnapshot {
+  summary: NetWorthSummary;
+  assets: Asset[];
+  liabilities: Liability[];
+}
+
 export type CategoryKind = 'INCOME' | 'EXPENSE';
 
 export interface Category {
@@ -87,6 +293,9 @@ export interface FinanceTransaction {
   walletId: UUID;
   toWalletId: UUID | null;
   categoryId: UUID | null;
+  liabilityId: UUID | null;
+  monthlyPlanId: UUID | null;
+  scheduleMonth: string | null;
   type: TransactionType;
   amount: MoneyAmount;
   title: string;
@@ -98,6 +307,8 @@ export interface FinanceTransaction {
   wallet?: WalletSummary;
   toWallet?: WalletSummary | null;
   category?: CategorySummary | null;
+  liability?: Pick<Liability, 'id' | 'name'> | null;
+  monthlyPlan?: Pick<MonthlyPlan, 'id' | 'title' | 'kind'> | null;
 }
 
 export interface CreateTransactionInput {
@@ -453,5 +664,5 @@ export interface DashboardData {
   budgets: CollectionResult<Budget>;
   goals: CollectionResult<Goal>;
   recentTransactions: CollectionResult<FinanceTransaction>;
-  wallets: CollectionResult<Wallet>;
+  portfolioSummary: NetWorthSummary;
 }

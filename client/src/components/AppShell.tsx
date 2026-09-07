@@ -4,7 +4,9 @@ import {
   BadgeIndianRupee,
   BanknoteArrowDown,
   BriefcaseBusiness,
+  CalendarClock,
   ChartNoAxesCombined,
+  ChartPie,
   CircleUserRound,
   ClipboardCheck,
   Compass,
@@ -73,7 +75,9 @@ function AccountAvatarContent({
 const ownFinance: NavItem[] = [
   { to: '/member', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/accounts', label: 'Accounts', icon: WalletCards },
+  { to: '/portfolio', label: 'Portfolio', icon: ChartPie },
   { to: '/transactions', label: 'Transactions', icon: ReceiptText },
+  { to: '/monthly-plan', label: 'Monthly plan', icon: CalendarClock },
   { to: '/budgets', label: 'Budgets', icon: PiggyBank },
   { to: '/goals', label: 'Goals', icon: Target },
   { to: '/categories', label: 'Categories', icon: Tags },
@@ -235,7 +239,7 @@ export function AppShell({
           {children}
         </main>
         <footer className="app-footer">
-          <span>FinPilot v1</span>
+          <span>FinPilot v1.1</span>
           <span>Personal finance + advisor marketplace</span>
         </footer>
       </div>

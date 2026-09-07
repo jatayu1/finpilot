@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   Compass,
   ListChecks,
-  WalletCards,
+  Scale,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import budgetPulseArt from '../assets/images/budget-pulse.svg';
@@ -39,23 +39,6 @@ function toMinorUnits(amount: MoneyAmount): bigint | null {
   const whole = BigInt(match[2]);
   const fraction = BigInt((match[3] ?? '').padEnd(2, '0'));
   return sign * (whole * 100n + fraction);
-}
-
-/** Convert integer minor units back into the decimal-string contract consumed by `Money`. */
-function fromMinorUnits(amount: bigint): MoneyAmount {
-  const sign = amount < 0n ? '-' : '';
-  const absolute = amount < 0n ? -amount : amount;
-  return `${sign}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
-}
-
-function sumMoneyAmounts(amounts: MoneyAmount[]): MoneyAmount | null {
-  let total = 0n;
-  for (const amount of amounts) {
-    const minorUnits = toMinorUnits(amount);
-    if (minorUnits === null) return null;
-    total += minorUnits;
-  }
-  return fromMinorUnits(total);
 }
 
 function progressPercent(saved: MoneyAmount, target: MoneyAmount): number {
@@ -210,19 +193,9 @@ export function IncomeVsExpensePanel({
   );
 }
 
-export function TotalBalanceTile({
-  resource,
-  currency,
-}: {
-  resource: DashboardResources['wallets'];
-  currency: string;
-}) {
-  const wallets = resource.data?.data ?? [];
-  const sameCurrencyWallets = wallets.filter(
-    (wallet) => wallet.currency.toUpperCase() === currency.toUpperCase(),
-  );
-  const excludedCount = wallets.length - sameCurrencyWallets.length;
-  const totalBalance = sumMoneyAmounts(sameCurrencyWallets.map((wallet) => wallet.balance));
+export function NetWorthTile({ resource }: { resource: DashboardResources['portfolioSummary'] }) {
+  const summary = resource.data;
+  const isNegative = summary?.netWorth.trim().startsWith('-') ?? false;
 
   return (
     <div className="dashboard-span-4">
@@ -230,26 +203,48 @@ export function TotalBalanceTile({
         loading={resource.loading}
         error={resource.error}
         onRetry={resource.reload}
-        isEmpty={!wallets.length}
-        emptyTitle="No accounts yet"
-        emptyMessage="Create an account to start tracking a balance."
+        isEmpty={!summary}
+        emptyTitle="Net worth unavailable"
+        emptyMessage="Open your portfolio to add an asset or liability."
         emptyMedia={<StaticArtwork src={moneyToolsArt} variant="empty" />}
         emptyAction={
-          <Link className="button button-primary button-small" to="/accounts">
-            Create an account
+          <Link className="button button-primary button-small" to="/portfolio">
+            Open portfolio
           </Link>
         }
         minHeight={130}
       >
         <StatCard
-          label="Total balance"
-          value={<Money amount={totalBalance} currency={currency} />}
+          label="Net worth"
+          value={<Money amount={summary?.netWorth} currency={summary?.currency} />}
           supportingText={
-            excludedCount
-              ? `${sameCurrencyWallets.length} ${currency} account${sameCurrencyWallets.length === 1 ? '' : 's'} · ${excludedCount} other-currency account${excludedCount === 1 ? '' : 's'} excluded`
-              : `Across ${sameCurrencyWallets.length} account${sameCurrencyWallets.length === 1 ? '' : 's'}`
+            summary && (
+              <span className="portfolio-tile-support">
+                <span className="portfolio-tile-breakdown">
+                  <span>
+                    Accounts <Money amount={summary.walletBalance} currency={summary.currency} />
+                  </span>
+                  <span>
+                    Assets <Money amount={summary.assetValue} currency={summary.currency} />
+                  </span>
+                  <span>
+                    Owed <Money amount={summary.liabilityBalance} currency={summary.currency} />
+                  </span>
+                </span>
+                {summary.excludedWalletCount > 0 && (
+                  <span>
+                    {summary.excludedWalletCount} other-currency account
+                    {summary.excludedWalletCount === 1 ? '' : 's'} excluded
+                  </span>
+                )}
+                <Link className="portfolio-tile-link" to="/portfolio">
+                  Open portfolio
+                </Link>
+              </span>
+            )
           }
-          icon={<WalletCards size={20} />}
+          icon={<Scale size={20} />}
+          tone={isNegative ? 'negative' : 'brand'}
         />
       </AsyncBoundary>
     </div>
@@ -477,7 +472,7 @@ export function FinanceOverview({ includeHero = true }: { includeHero?: boolean 
           range={dashboard.range}
           currency={currency}
         />
-        <TotalBalanceTile resource={dashboard.wallets} currency={currency} />
+        <NetWorthTile resource={dashboard.portfolioSummary} />
       </div>
 
       <div className="dashboard-grid">

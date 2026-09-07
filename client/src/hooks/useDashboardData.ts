@@ -32,7 +32,7 @@ export function useDashboardData() {
   const budgets = useResource(() => dashboardApi.getBudgets(), []);
   const goals = useResource(() => dashboardApi.getGoals(), []);
   const recentTransactions = useResource(() => dashboardApi.getRecentTransactions(5), []);
-  const wallets = useResource(() => dashboardApi.getWallets(), []);
+  const portfolioSummary = useResource(() => dashboardApi.getPortfolioSummary(), []);
 
   return {
     range,
@@ -41,7 +41,7 @@ export function useDashboardData() {
     budgets,
     goals,
     recentTransactions,
-    wallets,
+    portfolioSummary,
   };
 }
 

@@ -7,6 +7,7 @@ import type {
   FinanceSummary,
   FinanceTransaction,
   Goal,
+  PortfolioSnapshot,
   TransactionQuery,
 } from '../types';
 
@@ -39,4 +40,8 @@ export function listMemberBudgets(memberId: string): Promise<CollectionResult<Bu
 
 export function listMemberGoals(memberId: string): Promise<CollectionResult<Goal>> {
   return requestCollection({ method: 'GET', url: `/advisor/members/${memberId}/goals` });
+}
+
+export function getMemberPortfolio(memberId: string): Promise<PortfolioSnapshot> {
+  return requestData({ method: 'GET', url: `/advisor/members/${memberId}/portfolio` });
 }
