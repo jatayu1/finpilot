@@ -20,7 +20,7 @@ export function FormField({
   style,
 }: FormFieldProps) {
   return (
-    <div style={{ display: 'grid', gap: 6, ...style }}>
+    <div style={{ display: 'grid', minWidth: 0, alignContent: 'start', gap: 6, ...style }}>
       <label htmlFor={htmlFor} style={{ color: 'var(--text, #101828)', fontWeight: 600 }}>
         {label}
         {required && (

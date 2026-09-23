@@ -7,6 +7,8 @@ export type MoneyAmount = string;
 
 export type UserRole = 'MEMBER' | 'ADVISOR' | 'ADMIN';
 export type UserStatus = 'ACTIVE' | 'SUSPENDED';
+export type ThemePreference = 'SYSTEM' | 'LIGHT' | 'DARK';
+export type NumberGrouping = 'INDIAN' | 'INTERNATIONAL';
 
 export interface UserSummary {
   id: UUID;
@@ -15,10 +17,18 @@ export interface UserSummary {
   role: UserRole;
   status: UserStatus;
   baseCurrency?: string;
+  themePreference?: ThemePreference;
+  numberGrouping?: NumberGrouping;
   avatarUrl?: string | null;
   hasAdvisorProfile?: boolean;
   createdAt?: ISODateTime;
   updatedAt?: ISODateTime;
+}
+
+/** Full account response returned by the signed-in user's profile/preferences endpoints. */
+export interface AccountUserSummary extends UserSummary {
+  themePreference: ThemePreference;
+  numberGrouping: NumberGrouping;
 }
 
 export type WalletType = 'CASH' | 'BANK' | 'CARD' | 'DIGITAL';
@@ -48,10 +58,35 @@ export interface AdjustWalletInput {
 
 export type AssetKind = 'PROPERTY' | 'VEHICLE' | 'INVESTMENT' | 'OTHER';
 
+export type PortfolioKindScope = 'ASSET' | 'LIABILITY';
+
+export interface PortfolioKindOptionSummary {
+  id: UUID;
+  scope: PortfolioKindScope;
+  name: string;
+}
+
+export interface PortfolioKindOption extends PortfolioKindOptionSummary {
+  userId?: UUID | null;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+export interface CreatePortfolioKindOptionInput {
+  scope: PortfolioKindScope;
+  name: string;
+}
+
+export interface UpdatePortfolioKindOptionInput {
+  name: string;
+}
+
 export interface Asset {
   id: UUID;
   name: string;
   kind: AssetKind;
+  kindOptionId: UUID | null;
+  kindOption: PortfolioKindOptionSummary | null;
   value: MoneyAmount;
   asOf: ISODate;
   note: string | null;
@@ -62,6 +97,7 @@ export interface Asset {
 export interface CreateAssetInput {
   name: string;
   kind: AssetKind;
+  kindOptionId?: UUID | null;
   value: MoneyAmount;
   asOf: ISODate;
   note?: string | null;
@@ -73,8 +109,11 @@ export type LiabilityKind = 'LOAN' | 'CREDIT_CARD' | 'OTHER';
 
 export interface Liability {
   id: UUID;
+  creditFacilityId: UUID | null;
   name: string;
   kind: LiabilityKind;
+  kindOptionId: UUID | null;
+  kindOption: PortfolioKindOptionSummary | null;
   balance: MoneyAmount;
   monthlyPayment: MoneyAmount | null;
   monthlyPaymentDueDay: number | null;
@@ -89,6 +128,7 @@ export interface Liability {
 export interface CreateLiabilityInput {
   name: string;
   kind: LiabilityKind;
+  kindOptionId?: UUID | null;
   balance: MoneyAmount;
   monthlyPayment?: MoneyAmount | null;
   monthlyPaymentDueDay?: number;
@@ -119,6 +159,22 @@ export interface LiabilityPaymentReversalResult {
   deleted: true;
 }
 
+/**
+ * A compact, read-only transaction reference used by monthly-plan and liability
+ * record-history views. Financial changes still go through the owning workflow's
+ * reversal endpoint rather than the general transaction API.
+ */
+export interface FinancialRecordSummary {
+  id: UUID;
+  amount: MoneyAmount;
+  occurredAt: ISODate;
+  createdAt: ISODateTime;
+  wallet: Pick<Wallet, 'id' | 'name'>;
+  monthlyPlanId: UUID | null;
+  liabilityId: UUID | null;
+  scheduleMonth: string | null;
+}
+
 export type MonthlyPlanType = 'INCOME' | 'EXPENSE';
 export type MonthlyPlanKind = 'SALARY' | 'EMI' | 'SUBSCRIPTION' | 'BILL' | 'OTHER';
 export type MonthlyPlanStatus =
@@ -131,6 +187,7 @@ export interface MonthlyPlanMonthState {
   recordedAmount: MoneyAmount;
   remainingAmount: MoneyAmount;
   recordedThisMonth: boolean;
+  isFinalInstallment: boolean;
 }
 
 export interface MonthlyPlan {
@@ -156,13 +213,17 @@ export interface MonthlyPlan {
     kind: CategoryKind;
     isSystem: boolean;
   } | null;
-  liability?: Pick<Liability, 'id' | 'name' | 'kind' | 'balance'> | null;
+  liability?: Pick<
+    Liability,
+    'id' | 'name' | 'kind' | 'kindOptionId' | 'kindOption' | 'balance'
+  > | null;
   monthState: MonthlyPlanMonthState;
 }
 
 export interface MonthlyPlanSummary {
   expectedIncome: MoneyAmount;
   expectedExpense: MoneyAmount;
+  remainingExpense: MoneyAmount;
   expectedRemainder: MoneyAmount;
   activeCount: number;
   dueCount: number;
@@ -194,6 +255,7 @@ export interface CreateMonthlyPlanInput {
   liabilityId?: UUID;
   liabilityName?: string;
   liabilityKind?: LiabilityKind;
+  liabilityKindOptionId?: UUID;
   remainingInstallments?: number;
   outstandingBalance?: MoneyAmount;
 }
@@ -227,6 +289,22 @@ export interface CreateMonthlyPlanRecordInput {
 export interface MonthlyPlanRecordResult {
   plan: MonthlyPlan;
   transaction: FinanceTransaction;
+}
+
+export interface CreateMonthlyPlanBatchRecordInput {
+  scheduleMonth: string;
+  occurredAt: ISODate;
+  items: Array<{
+    planId: UUID;
+    walletId: UUID;
+    expectedRemainingAmount: MoneyAmount;
+  }>;
+}
+
+export interface MonthlyPlanBatchRecordResult {
+  scheduleMonth: string;
+  plans: MonthlyPlan[];
+  transactions: FinanceTransaction[];
 }
 
 export interface MonthlyPlanRecordReversalResult {
@@ -652,6 +730,11 @@ export interface AdminInsights {
 export interface UpdateProfileInput {
   fullName?: string;
   baseCurrency?: string;
+}
+
+export interface UpdatePreferencesInput {
+  themePreference?: ThemePreference;
+  numberGrouping?: NumberGrouping;
 }
 
 export interface ChangePasswordInput {

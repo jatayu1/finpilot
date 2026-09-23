@@ -9,6 +9,8 @@ import { isValidPortfolioAsOfDate, portfolioToday } from '../src/dto/portfolio.d
 import { Asset, AssetKind } from '../src/entities/Asset';
 import { Engagement, EngagementStatus } from '../src/entities/Engagement';
 import { Liability, LiabilityKind } from '../src/entities/Liability';
+import { MonthlyPlan } from '../src/entities/MonthlyPlan';
+import { PortfolioKindOption, PortfolioKindScope } from '../src/entities/PortfolioKind';
 import { Service, ServicePricingType } from '../src/entities/Service';
 import { User, UserRole, UserStatus } from '../src/entities/User';
 import { Wallet, WalletType } from '../src/entities/Wallet';
@@ -64,6 +66,14 @@ async function expectValidation(path: string, body: Record<string, unknown>): Pr
     success: false,
     error: { code: 'VALIDATION_ERROR' },
   });
+}
+
+async function cleanupPortfolioKindUser(user: User): Promise<void> {
+  await AppDataSource.getRepository(MonthlyPlan).delete({ userId: user.id });
+  await AppDataSource.getRepository(Asset).delete({ userId: user.id });
+  await AppDataSource.getRepository(Liability).delete({ userId: user.id });
+  await AppDataSource.getRepository(PortfolioKindOption).delete({ userId: user.id });
+  await AppDataSource.getRepository(User).delete({ id: user.id });
 }
 
 beforeAll(async () => {
@@ -234,6 +244,297 @@ describe('portfolio assets, liabilities, net worth, and advisor scope', () => {
     expect(portfolioToday(justAfterIndiaMidnight)).toBe('2026-09-08');
     expect(isValidPortfolioAsOfDate('2026-09-08', justAfterIndiaMidnight)).toBe(true);
     expect(isValidPortfolioAsOfDate('2026-09-09', justAfterIndiaMidnight)).toBe(false);
+  });
+
+  it('manages owner-scoped portfolio kinds with normalized uniqueness and protected built-ins', async () => {
+    const kindOwner = await createUser('kind-crud-owner', UserRole.MEMBER);
+    const otherOwner = await createUser('kind-crud-other', UserRole.MEMBER);
+    const ownerToken = tokenFor(kindOwner);
+    const otherToken = tokenFor(otherOwner);
+
+    try {
+      const created = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.ASSET, name: '  Collectible   Holding  ' });
+      expect(created.status).toBe(201);
+      expect(created.body.data).toMatchObject({
+        id: expect.any(String),
+        scope: PortfolioKindScope.ASSET,
+        name: 'Collectible Holding',
+        createdAt: expect.any(String),
+        updatedAt: expect.any(String),
+      });
+      expect(created.body.data).not.toHaveProperty('userId');
+      expect(created.body.data).not.toHaveProperty('normalizedName');
+      const optionId = created.body.data.id as string;
+
+      const duplicate = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.ASSET, name: 'collectible holding' });
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.body.error.code).toBe('CONFLICT');
+
+      const sameNameOtherScope = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.LIABILITY, name: 'COLLECTIBLE HOLDING' });
+      expect(sameNameOtherScope.status).toBe(201);
+
+      const sameNameOtherOwner = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${otherToken}`)
+        .send({ scope: PortfolioKindScope.ASSET, name: 'collectible holding' });
+      expect(sameNameOtherOwner.status).toBe(201);
+
+      const builtInAlias = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.LIABILITY, name: 'Credit-card' });
+      expect(builtInAlias.status).toBe(409);
+      expect(builtInAlias.body.error.message).toMatch(/built-in/i);
+
+      const assetKinds = await request(app)
+        .get('/api/portfolio/kinds?scope=ASSET')
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(assetKinds.status).toBe(200);
+      expect(assetKinds.body.data).toEqual([
+        expect.objectContaining({ id: optionId, name: 'Collectible Holding', scope: 'ASSET' }),
+      ]);
+
+      const isolatedList = await request(app)
+        .get('/api/portfolio/kinds?scope=LIABILITY')
+        .set('Authorization', `Bearer ${otherToken}`);
+      expect(isolatedList.status).toBe(200);
+      expect(isolatedList.body.data).toEqual([]);
+
+      await request(app)
+        .patch(`/api/portfolio/kinds/${optionId}`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .send({ name: 'Stolen kind' })
+        .expect(404);
+      await request(app)
+        .delete(`/api/portfolio/kinds/${optionId}`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(404);
+
+      const renamed = await request(app)
+        .patch(`/api/portfolio/kinds/${optionId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ name: '  Rare   collectible ' });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body.data).toMatchObject({
+        id: optionId,
+        scope: PortfolioKindScope.ASSET,
+        name: 'Rare collectible',
+      });
+
+      const removed = await request(app)
+        .delete(`/api/portfolio/kinds/${optionId}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(removed.status).toBe(200);
+      expect(removed.body.data).toEqual({ id: optionId, deleted: true });
+
+      await request(app)
+        .get('/api/portfolio/kinds?scope=SOMETHING_ELSE')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(400);
+    } finally {
+      await cleanupPortfolioKindUser(kindOwner);
+      await cleanupPortfolioKindUser(otherOwner);
+    }
+  });
+
+  it('validates custom-kind assignment, serializes relations, and protects kinds while in use', async () => {
+    const kindOwner = await createUser('kind-relation-owner', UserRole.MEMBER);
+    const otherOwner = await createUser('kind-relation-other', UserRole.MEMBER);
+    const ownerToken = tokenFor(kindOwner);
+    const otherToken = tokenFor(otherOwner);
+
+    try {
+      const assetKind = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.ASSET, name: 'Collectibles' });
+      const liabilityKind = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ scope: PortfolioKindScope.LIABILITY, name: 'Buy now pay later' });
+      const foreignKind = await request(app)
+        .post('/api/portfolio/kinds')
+        .set('Authorization', `Bearer ${otherToken}`)
+        .send({ scope: PortfolioKindScope.ASSET, name: 'Foreign custom asset' });
+      expect(assetKind.status).toBe(201);
+      expect(liabilityKind.status).toBe(201);
+      expect(foreignKind.status).toBe(201);
+      const assetKindId = assetKind.body.data.id as string;
+      const liabilityKindId = liabilityKind.body.data.id as string;
+
+      const customAsset = await request(app)
+        .post('/api/portfolio/assets')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Vintage watch',
+          kind: AssetKind.OTHER,
+          kindOptionId: assetKindId,
+          value: '500.00',
+          asOf: today,
+        });
+      expect(customAsset.status).toBe(201);
+      expect(customAsset.body.data).toMatchObject({
+        kind: AssetKind.OTHER,
+        kindOptionId: assetKindId,
+        kindOption: {
+          id: assetKindId,
+          scope: PortfolioKindScope.ASSET,
+          name: 'Collectibles',
+        },
+      });
+      const assetId = customAsset.body.data.id as string;
+
+      const canonicalMismatch = await request(app)
+        .post('/api/portfolio/assets')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Invalid custom property',
+          kind: AssetKind.PROPERTY,
+          kindOptionId: assetKindId,
+          value: '1.00',
+          asOf: today,
+        });
+      expect(canonicalMismatch.status).toBe(400);
+
+      const scopeMismatch = await request(app)
+        .post('/api/portfolio/liabilities')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Invalid scoped debt',
+          kind: LiabilityKind.OTHER,
+          kindOptionId: assetKindId,
+          balance: '10.00',
+          asOf: today,
+        });
+      expect(scopeMismatch.status).toBe(404);
+
+      const ownershipMismatch = await request(app)
+        .post('/api/portfolio/assets')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Invalid foreign custom asset',
+          kind: AssetKind.OTHER,
+          kindOptionId: foreignKind.body.data.id,
+          value: '1.00',
+          asOf: today,
+        });
+      expect(ownershipMismatch.status).toBe(404);
+
+      const blockedDelete = await request(app)
+        .delete(`/api/portfolio/kinds/${assetKindId}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(blockedDelete.status).toBe(409);
+      expect(blockedDelete.body.error.message).toMatch(/used by an existing item/i);
+
+      const renamed = await request(app)
+        .patch(`/api/portfolio/kinds/${assetKindId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ name: 'Rare objects' });
+      expect(renamed.status).toBe(200);
+      const fetchedAsset = await request(app)
+        .get(`/api/portfolio/assets/${assetId}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(fetchedAsset.body.data.kindOption.name).toBe('Rare objects');
+
+      const changedToBuiltIn = await request(app)
+        .patch(`/api/portfolio/assets/${assetId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ kind: AssetKind.INVESTMENT });
+      expect(changedToBuiltIn.status).toBe(200);
+      expect(changedToBuiltIn.body.data).toMatchObject({
+        kind: AssetKind.INVESTMENT,
+        kindOptionId: null,
+        kindOption: null,
+      });
+      await request(app)
+        .delete(`/api/portfolio/kinds/${assetKindId}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(200);
+
+      const directLiability = await request(app)
+        .post('/api/portfolio/liabilities')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          name: 'Pay later balance',
+          kind: LiabilityKind.OTHER,
+          kindOptionId: liabilityKindId,
+          balance: '240.00',
+          asOf: today,
+        });
+      expect(directLiability.status).toBe(201);
+      expect(directLiability.body.data).toMatchObject({
+        kind: LiabilityKind.OTHER,
+        kindOptionId: liabilityKindId,
+        kindOption: {
+          id: liabilityKindId,
+          scope: PortfolioKindScope.LIABILITY,
+          name: 'Buy now pay later',
+        },
+      });
+
+      const monthlyPlan = await request(app)
+        .post('/api/monthly-plans')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          type: 'EXPENSE',
+          kind: 'EMI',
+          title: 'Custom debt instalment',
+          amount: '100.00',
+          dueDay: 15,
+          startMonth: today.slice(0, 7),
+          liabilityMode: 'CREATE',
+          liabilityName: 'Custom financed purchase',
+          liabilityKind: LiabilityKind.OTHER,
+          liabilityKindOptionId: liabilityKindId,
+          remainingInstallments: 3,
+        });
+      expect(monthlyPlan.status).toBe(201);
+      expect(monthlyPlan.body.data.liability).toMatchObject({
+        kind: LiabilityKind.OTHER,
+        kindOptionId: liabilityKindId,
+        kindOption: {
+          id: liabilityKindId,
+          scope: PortfolioKindScope.LIABILITY,
+          name: 'Buy now pay later',
+        },
+        balance: '300.00',
+      });
+
+      const foreignNestedKind = await request(app)
+        .post('/api/monthly-plans')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          type: 'EXPENSE',
+          kind: 'EMI',
+          title: 'Invalid foreign custom kind',
+          amount: '10.00',
+          dueDay: 15,
+          startMonth: today.slice(0, 7),
+          liabilityMode: 'CREATE',
+          liabilityName: 'Should roll back',
+          liabilityKind: LiabilityKind.OTHER,
+          liabilityKindOptionId: foreignKind.body.data.id,
+          remainingInstallments: 2,
+        });
+      expect(foreignNestedKind.status).toBe(404);
+
+      const blockedLiabilityKindDelete = await request(app)
+        .delete(`/api/portfolio/kinds/${liabilityKindId}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(blockedLiabilityKindDelete.status).toBe(409);
+    } finally {
+      await cleanupPortfolioKindUser(kindOwner);
+      await cleanupPortfolioKindUser(otherOwner);
+    }
   });
 
   it('supports complete owned asset CRUD and keeps userId private', async () => {

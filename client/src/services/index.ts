@@ -1,5 +1,6 @@
 export * as walletsApi from './wallets.api';
 export * as portfolioApi from './portfolio.api';
+export * as creditFacilitiesApi from './creditFacilities.api';
 export * as monthlyPlansApi from './monthlyPlans.api';
 export * as categoriesApi from './categories.api';
 export * as transactionsApi from './transactions.api';
@@ -18,4 +19,5 @@ export * as recommendationsApi from './recommendations.api';
 export * as reviewsApi from './reviews.api';
 export * as adminApi from './admin.api';
 export * as usersApi from './users.api';
+export * as notificationsApi from './notifications.api';
 export { getApiError, getApiErrorCode, getApiErrorMessage } from './http';

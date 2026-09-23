@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import {
   Archive,
   CalendarDays,
@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FormError, FormField } from '../components/FormFeedback';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
+import { MoneyInput } from '../components/MoneyInput';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatCard } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
@@ -370,7 +371,7 @@ export default function GoalsPage() {
         {!!activeGoals.length && (
           <section>
             <SectionHeader title="In progress" description="Active goals accepting contributions" />
-            <div className="grid grid-3">{activeGoals.map(renderGoalCard)}</div>
+            <div className="record-grid">{activeGoals.map(renderGoalCard)}</div>
           </section>
         )}
 
@@ -380,14 +381,14 @@ export default function GoalsPage() {
               title="Achieved"
               description="Targets completed automatically through contributions"
             />
-            <div className="grid grid-3">{achievedGoals.map(renderGoalCard)}</div>
+            <div className="record-grid">{achievedGoals.map(renderGoalCard)}</div>
           </section>
         )}
 
         {!!archivedGoals.length && (
           <section className="section">
             <SectionHeader title="Archived" description="Paused goals kept for your records" />
-            <div className="grid grid-3">{archivedGoals.map(renderGoalCard)}</div>
+            <div className="record-grid">{archivedGoals.map(renderGoalCard)}</div>
           </section>
         )}
       </AsyncBoundary>
@@ -416,11 +417,10 @@ export default function GoalsPage() {
               required
               error={goalForm.formState.errors.targetAmount?.message}
             >
-              <input
-                className="input"
-                inputMode="decimal"
-                placeholder="10000.00"
-                {...goalForm.register('targetAmount', {
+              <Controller
+                control={goalForm.control}
+                name="targetAmount"
+                rules={{
                   required: 'Target amount is required.',
                   pattern: {
                     value: positiveMoneyPattern,
@@ -428,7 +428,8 @@ export default function GoalsPage() {
                   },
                   validate: (value) =>
                     Number(value) > 0 || 'Target amount must be greater than zero.',
-                })}
+                }}
+                render={({ field }) => <MoneyInput {...field} placeholder="10,000.00" />}
               />
             </FormField>
             <FormField
@@ -489,19 +490,18 @@ export default function GoalsPage() {
             required
             error={contributionForm.formState.errors.amount?.message}
           >
-            <input
-              className="input"
-              inputMode="decimal"
-              autoFocus
-              placeholder="500.00"
-              {...contributionForm.register('amount', {
+            <Controller
+              control={contributionForm.control}
+              name="amount"
+              rules={{
                 required: 'Contribution amount is required.',
                 pattern: {
                   value: positiveMoneyPattern,
                   message: 'Use a positive number with at most two decimals.',
                 },
                 validate: (value) => Number(value) > 0 || 'Contribution must be greater than zero.',
-              })}
+              }}
+              render={({ field }) => <MoneyInput {...field} autoFocus placeholder="500.00" />}
             />
           </FormField>
           <div className="form-actions">

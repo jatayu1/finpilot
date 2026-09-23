@@ -11,6 +11,7 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from '../common/AppError';
 import { add, isPositive, negate, toStored } from '../utils/money';
 import { localStorageService } from './localStorage.service';
+import { notifyOverBudget } from './budget.service';
 
 const transactionRepo = () => AppDataSource.getRepository(Transaction);
 
@@ -42,6 +43,22 @@ export interface PublicTransaction {
   category?: { id: string; name: string; kind: CategoryKind; isSystem: boolean } | null;
   liability?: { id: string; name: string } | null;
   monthlyPlan?: { id: string; title: string; kind: string } | null;
+}
+
+/**
+ * The small, immutable part of a linked ledger row needed by an undo/history UI. Keeping this
+ * separate from PublicTransaction avoids returning notes, receipt URLs, and unrelated relations
+ * when a monthly-plan or liability card only needs to identify one exact record.
+ */
+export interface PublicRecordedTransaction {
+  id: string;
+  amount: string;
+  occurredAt: string;
+  createdAt: Date;
+  wallet: { id: string; name: string };
+  monthlyPlanId: string | null;
+  liabilityId: string | null;
+  scheduleMonth: string | null;
 }
 
 export interface TransactionListResult {
@@ -100,6 +117,19 @@ export function toPublicTransaction(transaction: Transaction): PublicTransaction
           kind: transaction.monthlyPlan.kind,
         }
       : null,
+  };
+}
+
+export function toPublicRecordedTransaction(transaction: Transaction): PublicRecordedTransaction {
+  return {
+    id: transaction.id,
+    amount: transaction.amount,
+    occurredAt: transaction.occurredAt,
+    createdAt: transaction.createdAt,
+    wallet: { id: transaction.wallet.id, name: transaction.wallet.name },
+    monthlyPlanId: transaction.monthlyPlanId ?? null,
+    liabilityId: transaction.liabilityId ?? null,
+    scheduleMonth: transaction.scheduleMonth?.slice(0, 7) ?? null,
   };
 }
 
@@ -269,6 +299,9 @@ export async function create(
     await validateShape(manager, ownerId, transaction);
     await applyEffect(manager, ownerId, transaction, 1);
     await manager.save(Transaction, transaction);
+    if (transaction.type === TransactionType.EXPENSE) {
+      await notifyOverBudget(ownerId, transaction.occurredAt, manager);
+    }
     return transaction.id;
   });
   return getForOwner(ownerId, id);
@@ -466,6 +499,9 @@ export async function update(
     }
     if (has('note')) current.note = dto.note?.trim() || null;
     await manager.save(Transaction, current);
+    if (current.type === TransactionType.EXPENSE) {
+      await notifyOverBudget(ownerId, current.occurredAt, manager);
+    }
   });
   return getForOwner(ownerId, id);
 }

@@ -223,7 +223,7 @@ export default function ProfileEditorPage() {
     >
       <PageIntro>
         Edit your public details and cover picture here. Your profile picture is shared with your
-        account and is managed in Profile settings. Ratings come from verified engagement reviews.
+        account and is managed on your Profile page. Ratings come from verified engagement reviews.
       </PageIntro>
       <AsyncBoundary
         loading={profile.loading}
@@ -325,7 +325,7 @@ export default function ProfileEditorPage() {
                   <MediaEditorOverlay
                     kind="photo"
                     hasStoredMedia={Boolean(profile.data.avatarUrl)}
-                    chooseHref="/settings"
+                    chooseHref="/profile"
                     helpId="advisor-avatar-help"
                   />
                 </div>

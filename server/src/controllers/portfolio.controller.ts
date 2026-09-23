@@ -1,6 +1,44 @@
 import { NextFunction, Request, Response } from 'express';
 import { ok } from '../common/response';
+import { MonthlyPlanQueryDto } from '../dto/monthlyPlan.dto';
+import { PortfolioKindListQueryDto } from '../dto/portfolio.dto';
+import * as portfolioKindService from '../services/portfolioKind.service';
 import * as portfolioService from '../services/portfolio.service';
+
+export async function listKinds(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = req.query as unknown as PortfolioKindListQueryDto;
+    ok(res, await portfolioKindService.listForOwner(req.user!.id, query.scope));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createKind(req: Request, res: Response, next: NextFunction) {
+  try {
+    ok(res, await portfolioKindService.create(req.user!.id, req.body), 201);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateKind(req: Request, res: Response, next: NextFunction) {
+  try {
+    ok(res, await portfolioKindService.update(req.user!.id, req.params.id as string, req.body));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function removeKind(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = req.params.id as string;
+    await portfolioKindService.remove(req.user!.id, id);
+    ok(res, { id, deleted: true });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function snapshot(req: Request, res: Response, next: NextFunction) {
   try {
@@ -105,6 +143,22 @@ export async function createLiabilityPayment(req: Request, res: Response, next: 
         req.body,
       ),
       201,
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listLiabilityPayments(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = req.query as unknown as MonthlyPlanQueryDto;
+    ok(
+      res,
+      await portfolioService.listLiabilityPaymentsForOwner(
+        req.user!.id,
+        req.params.id as string,
+        query.month,
+      ),
     );
   } catch (error) {
     next(error);

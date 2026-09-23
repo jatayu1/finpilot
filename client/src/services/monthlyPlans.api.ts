@@ -1,8 +1,11 @@
 import { requestData, requestVoid } from './http';
 import type {
+  CreateMonthlyPlanBatchRecordInput,
   CreateMonthlyPlanInput,
   CreateMonthlyPlanRecordInput,
+  FinancialRecordSummary,
   MonthlyPlan,
+  MonthlyPlanBatchRecordResult,
   MonthlyPlanRecordResult,
   MonthlyPlanRecordReversalResult,
   MonthlyPlanSnapshot,
@@ -45,6 +48,27 @@ export function recordMonthlyPlan(
     method: 'POST',
     url: `/monthly-plans/${id}/records`,
     data: input,
+  });
+}
+
+export function recordMonthlyPlanBatch(
+  input: CreateMonthlyPlanBatchRecordInput,
+): Promise<MonthlyPlanBatchRecordResult> {
+  return requestData({
+    method: 'POST',
+    url: '/monthly-plans/records/batch',
+    data: input,
+  });
+}
+
+export function listMonthlyPlanRecords(
+  planId: string,
+  month: string,
+): Promise<FinancialRecordSummary[]> {
+  return requestData({
+    method: 'GET',
+    url: `/monthly-plans/${planId}/records`,
+    params: { month },
   });
 }
 

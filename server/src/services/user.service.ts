@@ -1,12 +1,13 @@
 import bcrypt from 'bcrypt';
 import { AppDataSource } from '../config/data-source';
+import { CreditFacility } from '../entities/CreditFacility';
 import { ValidationError, NotFoundError } from '../common/AppError';
 import { env } from '../config/env';
-import { ChangePasswordDto, UpdateMeDto } from '../dto/user.dto';
+import { ChangePasswordDto, UpdateMeDto, UpdatePreferencesDto } from '../dto/user.dto';
 import { Asset } from '../entities/Asset';
 import { Liability } from '../entities/Liability';
 import { MonthlyPlan } from '../entities/MonthlyPlan';
-import { User, UserRole, UserStatus } from '../entities/User';
+import { NumberGrouping, ThemePreference, User, UserRole, UserStatus } from '../entities/User';
 import { localStorageService } from './localStorage.service';
 
 const AVATARS_NAMESPACE = 'avatars';
@@ -18,6 +19,8 @@ export interface PublicUserProfile {
   role: UserRole;
   status: UserStatus;
   baseCurrency: string;
+  numberGrouping: NumberGrouping;
+  themePreference: ThemePreference;
   avatarUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +34,8 @@ function toPublicProfile(user: User): PublicUserProfile {
     role: user.role,
     status: user.status,
     baseCurrency: user.baseCurrency,
+    numberGrouping: user.numberGrouping,
+    themePreference: user.themePreference,
     avatarUrl: user.avatarUrl,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -84,6 +89,9 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
       const hasMonthlyPlans = await manager
         .getRepository(MonthlyPlan)
         .exists({ where: { userId } });
+      const hasCreditFacilities = await manager
+        .getRepository(CreditFacility)
+        .exists({ where: { userId } });
       if (hasAssets || hasLiabilities) {
         throw new ValidationError(
           'baseCurrency cannot be changed while portfolio assets or liabilities exist. Delete those records before changing currency.',
@@ -92,6 +100,11 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
       if (hasMonthlyPlans) {
         throw new ValidationError(
           'baseCurrency cannot be changed while monthly plans exist. Delete those records before changing currency.',
+        );
+      }
+      if (hasCreditFacilities) {
+        throw new ValidationError(
+          'baseCurrency cannot be changed while credit facilities exist. Remove those records before changing currency.',
         );
       }
     }
@@ -104,6 +117,24 @@ export async function updateMe(userId: string, dto: UpdateMeDto): Promise<Public
     if (!updatedUser) throw new NotFoundError('User not found.');
     return toPublicProfile(updatedUser);
   });
+}
+
+export async function updatePreferences(
+  userId: string,
+  dto: UpdatePreferencesDto,
+): Promise<PublicUserProfile> {
+  const patch: Partial<Pick<User, 'numberGrouping' | 'themePreference'>> = {};
+  if (dto.numberGrouping !== undefined) patch.numberGrouping = dto.numberGrouping;
+  if (dto.themePreference !== undefined) patch.themePreference = dto.themePreference;
+
+  if (Object.keys(patch).length === 0) {
+    throw new ValidationError('Provide numberGrouping, themePreference, or both.');
+  }
+  await AppDataSource.getRepository(User).update({ id: userId }, patch);
+
+  const user = await AppDataSource.getRepository(User).findOne({ where: { id: userId } });
+  if (!user) throw new NotFoundError('User not found.');
+  return toPublicProfile(user);
 }
 
 /** Attach a newly-uploaded local image, or pass null to remove the current avatar. */

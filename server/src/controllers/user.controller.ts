@@ -22,6 +22,14 @@ export async function changePassword(req: Request, res: Response, next: NextFunc
   }
 }
 
+export async function updatePreferences(req: Request, res: Response, next: NextFunction) {
+  try {
+    ok(res, await userService.updatePreferences(req.user!.id, req.body));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function uploadAvatar(req: Request, res: Response, next: NextFunction) {
   if (!req.file) return next(new ValidationError('An avatar image is required.'));
   const file = req.file;

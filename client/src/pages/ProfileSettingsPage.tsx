@@ -159,7 +159,7 @@ export default function ProfileSettingsPage() {
         fullName: updatedUser.fullName,
         baseCurrency: updatedUser.baseCurrency ?? values.baseCurrency.toUpperCase(),
       });
-      toast.success('Profile settings updated.');
+      toast.success('Profile updated.');
     } catch (error) {
       setProfileError(getApiErrorMessage(error));
     } finally {
@@ -199,10 +199,10 @@ export default function ProfileSettingsPage() {
     .join(' ');
 
   return (
-    <AppShell title="Profile settings" eyebrow="Account">
+    <AppShell title="Profile" eyebrow="Account">
       <PageIntro>
-        Manage your public identity, base display currency, and password. Your role and status
-        remain server-controlled.
+        Manage your identity, base display currency, profile picture, and password. Your role and
+        status remain server-controlled.
       </PageIntro>
       <div className="grid grid-3">
         <section className="card" aria-busy={avatarBusy}>
@@ -314,7 +314,7 @@ export default function ProfileSettingsPage() {
               </FormField>
               <FormField
                 label="Base currency"
-                hint="To change currency, first remove all portfolio assets and liabilities."
+                hint="Currency cannot change while assets, liabilities, monthly plans, or credit facilities exist, because their values use this currency."
                 required
                 error={profile.formState.errors.baseCurrency?.message}
               >

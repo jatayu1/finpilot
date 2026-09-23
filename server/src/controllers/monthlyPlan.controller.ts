@@ -58,6 +58,30 @@ export async function record(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export async function recordBatch(req: Request, res: Response, next: NextFunction) {
+  try {
+    ok(res, await monthlyPlanService.recordBatch(req.user!.id, req.body), 201);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listRecords(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = req.query as unknown as MonthlyPlanQueryDto;
+    ok(
+      res,
+      await monthlyPlanService.listRecordsForOwner(
+        req.user!.id,
+        req.params.id as string,
+        query.month,
+      ),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function reverseRecord(req: Request, res: Response, next: NextFunction) {
   try {
     ok(

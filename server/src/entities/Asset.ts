@@ -10,6 +10,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from './User';
+import { PortfolioKindOption } from './PortfolioKind';
 
 export enum AssetKind {
   PROPERTY = 'PROPERTY',
@@ -21,7 +22,9 @@ export enum AssetKind {
 // A manually valued item the member owns that is not a spendable wallet.
 @Entity('assets')
 @Index(['userId', 'asOf'])
+@Index(['kindOptionId'])
 @Check('"value" >= 0')
+@Check('"kindOptionId" IS NULL OR "kind" = \'OTHER\'')
 export class Asset {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -38,6 +41,13 @@ export class Asset {
 
   @Column({ type: 'enum', enum: AssetKind })
   kind!: AssetKind;
+
+  @Column({ type: 'uuid', nullable: true })
+  kindOptionId!: string | null;
+
+  @ManyToOne(() => PortfolioKindOption, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'kindOptionId' })
+  kindOption!: PortfolioKindOption | null;
 
   // Assets use the owner's base currency. PostgreSQL returns numeric values as strings.
   @Column({ type: 'numeric', precision: 14, scale: 2 })

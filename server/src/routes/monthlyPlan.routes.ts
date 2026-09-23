@@ -3,6 +3,7 @@ import * as controller from '../controllers/monthlyPlan.controller';
 import { ResourceIdDto } from '../dto/common.dto';
 import {
   CreateMonthlyPlanDto,
+  MonthlyPlanBatchRecordDto,
   MonthlyPlanQueryDto,
   MonthlyPlanRecordDto,
   MonthlyPlanRecordParamsDto,
@@ -18,11 +19,18 @@ router.use(authenticate, roleGuard(UserRole.MEMBER));
 
 router.get('/', validate(MonthlyPlanQueryDto, 'query'), controller.list);
 router.post('/', validate(CreateMonthlyPlanDto), controller.create);
+router.post('/records/batch', validate(MonthlyPlanBatchRecordDto), controller.recordBatch);
 router.post(
   '/:id/records',
   validate(ResourceIdDto, 'params'),
   validate(MonthlyPlanRecordDto),
   controller.record,
+);
+router.get(
+  '/:id/records',
+  validate(ResourceIdDto, 'params'),
+  validate(MonthlyPlanQueryDto, 'query'),
+  controller.listRecords,
 );
 router.delete(
   '/:id/records/:transactionId',

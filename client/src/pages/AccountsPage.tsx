@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import {
   Banknote,
   Building2,
@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FormError, FormField } from '../components/FormFeedback';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
+import { MoneyInput } from '../components/MoneyInput';
 import { useAuth } from '../context/AuthContext';
 import { getApiErrorMessage, walletsApi } from '../services';
 import type { CreateWalletInput, Wallet, WalletType } from '../types';
@@ -142,7 +143,7 @@ export default function AccountsPage() {
           </button>
         }
       >
-        <div className="grid grid-3">
+        <div className="record-grid">
           {wallets.data?.data.map((wallet) => {
             const Icon = walletIcons[wallet.type];
             return (
@@ -265,16 +266,17 @@ export default function AccountsPage() {
             required
             error={adjustForm.formState.errors.targetBalance?.message}
           >
-            <input
-              className="input"
-              inputMode="decimal"
-              {...adjustForm.register('targetBalance', {
+            <Controller
+              control={adjustForm.control}
+              name="targetBalance"
+              rules={{
                 required: 'Target balance is required.',
                 pattern: {
                   value: /^-?\d+(?:\.\d{1,2})?$/,
                   message: 'Use a number with at most two decimals.',
                 },
-              })}
+              }}
+              render={({ field }) => <MoneyInput {...field} allowNegative />}
             />
           </FormField>
           <div className="form-actions">

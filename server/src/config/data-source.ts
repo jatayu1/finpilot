@@ -18,6 +18,9 @@ import { Report } from '../entities/Report';
 import { Asset } from '../entities/Asset';
 import { Liability } from '../entities/Liability';
 import { MonthlyPlan } from '../entities/MonthlyPlan';
+import { PortfolioKindOption } from '../entities/PortfolioKind';
+import { Notification } from '../entities/Notification';
+import { CreditFacility } from '../entities/CreditFacility';
 
 // The single database connection for the whole app.
 // Services get their repositories (table read/write helpers) from this.
@@ -50,5 +53,8 @@ export const AppDataSource = new DataSource({
     Asset,
     Liability,
     MonthlyPlan,
+    PortfolioKindOption,
+    Notification,
+    CreditFacility,
   ],
 });

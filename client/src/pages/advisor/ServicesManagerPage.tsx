@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Pencil, Plus, Power, Tags } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../../components/AppShell';
@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FormError, FormField } from '../../components/FormFeedback';
 import { Modal } from '../../components/Modal';
 import { Money } from '../../components/Money';
+import { MoneyInput } from '../../components/MoneyInput';
 import { StatusBadge } from '../../components/StatusBadge';
 import { getApiErrorMessage, serviceApi } from '../../services';
 import type {
@@ -210,14 +211,15 @@ export default function ServicesManagerPage() {
               </select>
             </FormField>
             <FormField label="Amount" required error={errors.amount?.message}>
-              <input
-                className="input"
-                inputMode="decimal"
-                {...register('amount', {
+              <Controller
+                control={control}
+                name="amount"
+                rules={{
                   required: 'Amount is required.',
                   pattern: { value: /^\d+(?:\.\d{1,2})?$/, message: 'Use at most two decimals.' },
                   validate: (value) => Number(value) > 0 || 'Amount must be positive.',
-                })}
+                }}
+                render={({ field }) => <MoneyInput {...field} />}
               />
             </FormField>
           </div>

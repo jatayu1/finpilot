@@ -3,13 +3,12 @@ import { AppDataSource } from '../config/data-source';
 import { Category, CategoryKind } from '../entities/Category';
 import { Transaction } from '../entities/Transaction';
 import { Budget } from '../entities/Budget';
+import { MonthlyPlan } from '../entities/MonthlyPlan';
 import { CreateCategoryDto, UpdateCategoryDto } from '../dto/category.dto';
 import { ConflictError, ForbiddenError, NotFoundError } from '../common/AppError';
 
 // Lazy repository accessors — resolved after AppDataSource.initialize() (same pattern as auth.service).
 const categoryRepo = () => AppDataSource.getRepository(Category);
-const transactionRepo = () => AppDataSource.getRepository(Transaction);
-const budgetRepo = () => AppDataSource.getRepository(Budget);
 
 // The shape returned to clients. `isSystem` is DERIVED from userId (no stored flag → one source of
 // truth), and the internal userId column is never leaked.
@@ -119,28 +118,51 @@ export async function update(
 
 // DELETE /categories/:id — delete a CUSTOM category, but only when nothing references it.
 export async function remove(ownerId: string, id: string): Promise<void> {
-  const category = await loadOwnedCustom(ownerId, id);
+  // Preserve the established 403 for system categories and privacy-preserving 404 for foreign ids
+  // before opening the locking transaction. Ownership cannot change through this API.
+  await loadOwnedCustom(ownerId, id);
 
-  // Referential guard (spec / rule #10): a category in use may NOT be deleted → 409. The onDelete
-  // RESTRICT on Transaction.categoryId is the DB backstop; this pre-check turns it into a clean error.
-  const inUse = await transactionRepo().count({ where: { categoryId: id } });
-  if (inUse > 0) {
-    throw new ConflictError(
-      'This category is used by existing transactions and cannot be deleted.',
-    );
-  }
-  const budgetUse = await budgetRepo().count({ where: { categoryId: id } });
-  if (budgetUse > 0) {
-    throw new ConflictError('This category is used by an existing budget and cannot be deleted.');
-  }
+  await AppDataSource.transaction(async (manager) => {
+    // Recording locks MonthlyPlan before Category (the Transaction FK later takes KEY SHARE). Lock
+    // the same plan set first so Category deletion's SET NULL action cannot invert that order.
+    await manager
+      .getRepository(MonthlyPlan)
+      .createQueryBuilder('plan')
+      .select('plan.id')
+      .where('plan.userId = :ownerId', { ownerId })
+      .andWhere('plan.categoryId = :categoryId', { categoryId: id })
+      .orderBy('plan.id', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
 
-  try {
-    await categoryRepo().remove(category);
-  } catch (error) {
-    // Close the race between the friendly counts and another request creating a reference.
-    if (postgresCode(error) === '23503') {
-      throw new ConflictError('This category is in use and cannot be deleted.');
+    const category = await manager.findOne(Category, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!category) throw new NotFoundError('Category not found.');
+    if (category.userId === null) throw new ForbiddenError('System categories cannot be modified.');
+    if (category.userId !== ownerId) throw new NotFoundError('Category not found.');
+
+    // Keep both friendly guards in the same transaction as the locks and delete. Concurrent inserts
+    // either commit first and are counted, or wait on this Category lock and fail their FK cleanly.
+    const inUse = await manager.getRepository(Transaction).count({ where: { categoryId: id } });
+    if (inUse > 0) {
+      throw new ConflictError(
+        'This category is used by existing transactions and cannot be deleted.',
+      );
     }
-    throw error;
-  }
+    const budgetUse = await manager.getRepository(Budget).count({ where: { categoryId: id } });
+    if (budgetUse > 0) {
+      throw new ConflictError('This category is used by an existing budget and cannot be deleted.');
+    }
+
+    try {
+      await manager.remove(Category, category);
+    } catch (error) {
+      if (postgresCode(error) === '23503') {
+        throw new ConflictError('This category is in use and cannot be deleted.');
+      }
+      throw error;
+    }
+  });
 }

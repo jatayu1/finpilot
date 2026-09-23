@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Building2,
+  ChevronDown,
+  CircleCheck,
   CreditCard,
   Eye,
   Landmark,
@@ -24,13 +27,15 @@ import {
   recommendationsApi,
 } from '../../services';
 import { useResource } from '../../hooks/useResource';
+import type { Liability } from '../../types';
 
 function currentMonthRange() {
   const dateTo = new Date().toISOString().slice(0, 10);
   return { dateFrom: `${dateTo.slice(0, 7)}-01`, dateTo };
 }
 
-function readablePortfolioKind(value: string): string {
+function readablePortfolioKind(value: string, customName?: string | null): string {
+  if (customName) return customName;
   return value
     .toLowerCase()
     .split('_')
@@ -45,10 +50,56 @@ function readablePortfolioDate(value: string): string {
     : new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(parsed);
 }
 
+function isZeroMoney(value: string): boolean {
+  return /^[+-]?0+(?:\.0+)?$/.test(value.trim());
+}
+
+function ReadonlyLiabilityList({
+  liabilities,
+  currency,
+  paidOff = false,
+}: {
+  liabilities: Liability[];
+  currency: string;
+  paidOff?: boolean;
+}) {
+  return (
+    <div className="list portfolio-readonly-list">
+      {liabilities.map((liability) => (
+        <div className="list-row" key={liability.id}>
+          <span className="row-icon portfolio-liability-icon">
+            {paidOff ? (
+              <CircleCheck size={17} aria-hidden="true" />
+            ) : (
+              <CreditCard size={17} aria-hidden="true" />
+            )}
+          </span>
+          <div className="row-main">
+            <strong>{liability.name}</strong>
+            <small>
+              {readablePortfolioKind(liability.kind, liability.kindOption?.name)} ·{' '}
+              {paidOff ? 'paid off' : 'balance updated'} {readablePortfolioDate(liability.asOf)}
+            </small>
+          </div>
+          <Money
+            amount={liability.balance}
+            currency={currency}
+            className={paidOff ? 'money' : 'money money-negative'}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function AdvisorClientDetailPage() {
   const { memberId = '' } = useParams();
   const { user } = useAuth();
   const [params] = useSearchParams();
+  const [paidOffArchiveState, setPaidOffArchiveState] = useState<{
+    key: string;
+    expanded: boolean;
+  } | null>(null);
   const engagementId = params.get('engagementId') ?? '';
   const requestedCurrency = params.get('currency');
   const fallbackCurrency =
@@ -92,6 +143,18 @@ export default function AdvisorClientDetailPage() {
   const accessEnded = getApiErrorCode(combinedError) === 'FORBIDDEN';
   const portfolioSnapshot = portfolio.data;
   const currency = portfolioSnapshot?.summary.currency ?? fallbackCurrency;
+  const activeLiabilities =
+    portfolioSnapshot?.liabilities.filter((liability) => !isZeroMoney(liability.balance)) ?? [];
+  const paidOffLiabilities =
+    portfolioSnapshot?.liabilities.filter((liability) => isZeroMoney(liability.balance)) ?? [];
+  const paidOffArchiveKey = `${memberId}:${paidOffLiabilities
+    .map(({ id }) => id)
+    .sort()
+    .join('|')}`;
+  const paidOffArchiveExpanded =
+    paidOffLiabilities.length > 0 &&
+    paidOffArchiveState?.key === paidOffArchiveKey &&
+    paidOffArchiveState.expanded;
   if (accessEnded)
     return (
       <AppShell title="Client access ended" eyebrow="Provider area">
@@ -217,7 +280,7 @@ export default function AdvisorClientDetailPage() {
                       currency={portfolioSnapshot.summary.currency}
                     />
                   }
-                  supportingText={`${portfolioSnapshot.summary.liabilityCount} liabilit${portfolioSnapshot.summary.liabilityCount === 1 ? 'y' : 'ies'}`}
+                  supportingText={`${activeLiabilities.length} active liabilit${activeLiabilities.length === 1 ? 'y' : 'ies'}`}
                   icon={<Landmark size={19} />}
                   tone="negative"
                 />
@@ -244,7 +307,7 @@ export default function AdvisorClientDetailPage() {
                           <div className="row-main">
                             <strong>{asset.name}</strong>
                             <small>
-                              {readablePortfolioKind(asset.kind)} · valued{' '}
+                              {readablePortfolioKind(asset.kind, asset.kindOption?.name)} · valued{' '}
                               {readablePortfolioDate(asset.asOf)}
                             </small>
                           </div>
@@ -268,32 +331,67 @@ export default function AdvisorClientDetailPage() {
                     title="Liabilities"
                     description="Outstanding balances; view only"
                   />
-                  {portfolioSnapshot.liabilities.length ? (
-                    <div className="list portfolio-readonly-list">
-                      {portfolioSnapshot.liabilities.map((liability) => (
-                        <div className="list-row" key={liability.id}>
-                          <span className="row-icon portfolio-liability-icon">
-                            <CreditCard size={17} aria-hidden="true" />
-                          </span>
-                          <div className="row-main">
-                            <strong>{liability.name}</strong>
-                            <small>
-                              {readablePortfolioKind(liability.kind)} · balance{' '}
-                              {readablePortfolioDate(liability.asOf)}
-                            </small>
-                          </div>
-                          <Money
-                            amount={liability.balance}
-                            currency={portfolioSnapshot.summary.currency}
-                            className="money money-negative"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                  {activeLiabilities.length ? (
+                    <ReadonlyLiabilityList
+                      liabilities={activeLiabilities}
+                      currency={portfolioSnapshot.summary.currency}
+                    />
                   ) : (
                     <p className="muted" style={{ margin: 0 }}>
-                      No liabilities recorded.
+                      No outstanding liabilities.
                     </p>
+                  )}
+
+                  {paidOffLiabilities.length > 0 && (
+                    <>
+                      <div className="archive-disclosure-row is-embedded">
+                        <button
+                          type="button"
+                          className="button button-secondary button-small archive-disclosure-button"
+                          aria-label={`${paidOffArchiveExpanded ? 'Hide' : 'Show'} paid-off liabilities (${paidOffLiabilities.length})`}
+                          aria-expanded={paidOffArchiveExpanded}
+                          aria-controls="advisor-paid-off-liabilities-archive"
+                          onClick={() =>
+                            setPaidOffArchiveState({
+                              key: paidOffArchiveKey,
+                              expanded: !paidOffArchiveExpanded,
+                            })
+                          }
+                        >
+                          <CircleCheck size={16} aria-hidden="true" />
+                          <span>
+                            {paidOffArchiveExpanded ? 'Hide' : 'Show'} paid-off liabilities
+                          </span>
+                          <span className="archive-disclosure-count" aria-hidden="true">
+                            {paidOffLiabilities.length}
+                          </span>
+                          <ChevronDown
+                            className="archive-disclosure-chevron"
+                            size={15}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                      <div
+                        id="advisor-paid-off-liabilities-archive"
+                        className="archive-disclosure-content"
+                        hidden={!paidOffArchiveExpanded}
+                      >
+                        {paidOffArchiveExpanded && (
+                          <>
+                            <SectionHeader
+                              title="Paid-off liabilities"
+                              description="Cleared balances kept as read-only history"
+                            />
+                            <ReadonlyLiabilityList
+                              liabilities={paidOffLiabilities}
+                              currency={portfolioSnapshot.summary.currency}
+                              paidOff
+                            />
+                          </>
+                        )}
+                      </div>
+                    </>
                   )}
                 </section>
               </div>

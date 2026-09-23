@@ -1,15 +1,18 @@
 import { useEffect, type ReactNode } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Search } from 'lucide-react';
 import type {
   Category,
+  CategoryKind,
   TransactionQuery,
   TransactionSort,
   TransactionType,
   Wallet,
 } from '../types';
 import { AsyncBoundary } from './AsyncBoundary';
+import { CategoryCombobox } from './CategoryCombobox';
 import { Pagination } from './Pagination';
+import { SearchableSelect } from './SearchableSelect';
 
 const filterTransactionTypes: TransactionType[] = ['INCOME', 'EXPENSE', 'TRANSFER', 'ADJUSTMENT'];
 
@@ -28,6 +31,8 @@ export interface FilterBarProps {
   categories: Category[];
   wallets: Wallet[];
   optionsLoading?: boolean;
+  categoriesError?: unknown;
+  onCategoriesRetry?: () => void | Promise<void>;
   loading: boolean;
   error: unknown;
   isEmpty: boolean;
@@ -69,6 +74,8 @@ export function FilterBar({
   categories,
   wallets,
   optionsLoading = false,
+  categoriesError,
+  onCategoriesRetry,
   loading,
   error,
   isEmpty,
@@ -83,12 +90,43 @@ export function FilterBar({
   children,
 }: FilterBarProps) {
   const form = useForm<TransactionFilterValues>({ defaultValues: defaultsFromQuery(query) });
-  const { reset } = form;
+  const { control, getValues, reset, setValue } = form;
   const { q, type, categoryId, walletId, dateFrom, dateTo, sort } = defaultsFromQuery(query);
+  const selectedType = useWatch({ control, name: 'type' }) ?? '';
+  const selectedCategoryKind: CategoryKind | undefined =
+    selectedType === 'INCOME' || selectedType === 'EXPENSE' ? selectedType : undefined;
+  const categoryEnabled = selectedType !== 'TRANSFER' && selectedType !== 'ADJUSTMENT';
 
   useEffect(() => {
     reset({ q, type, categoryId, walletId, dateFrom, dateTo, sort });
   }, [categoryId, dateFrom, dateTo, q, reset, sort, type, walletId]);
+
+  useEffect(() => {
+    const selectedCategoryId = getValues('categoryId');
+    if (!selectedCategoryId) return;
+
+    if (!categoryEnabled) {
+      setValue('categoryId', '', { shouldDirty: true });
+      return;
+    }
+
+    if (optionsLoading || categoriesError) return;
+    const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
+    if (
+      !selectedCategory ||
+      (selectedCategoryKind && selectedCategory.kind !== selectedCategoryKind)
+    ) {
+      setValue('categoryId', '', { shouldDirty: true });
+    }
+  }, [
+    categories,
+    categoriesError,
+    categoryEnabled,
+    getValues,
+    optionsLoading,
+    selectedCategoryKind,
+    setValue,
+  ]);
 
   const submit = (values: TransactionFilterValues) => {
     form.clearErrors('dateTo');
@@ -96,7 +134,21 @@ export function FilterBar({
       form.setError('dateTo', { message: 'End date must be on or after start date.' });
       return;
     }
-    onApply(values);
+    const categoryMatchesType =
+      Boolean(categoriesError) ||
+      optionsLoading ||
+      !values.categoryId ||
+      !values.type ||
+      categories.some(
+        (category) => category.id === values.categoryId && category.kind === values.type,
+      );
+    onApply({
+      ...values,
+      categoryId:
+        values.type === 'TRANSFER' || values.type === 'ADJUSTMENT' || !categoryMatchesType
+          ? ''
+          : values.categoryId,
+    });
   };
 
   return (
@@ -108,7 +160,12 @@ export function FilterBar({
           placeholder="Search title or note"
           {...form.register('q', { maxLength: 120 })}
         />
-        <select className="select" aria-label="Transaction type" {...form.register('type')}>
+        <select
+          id="transaction-filter-type"
+          className="select"
+          aria-label="Transaction type"
+          {...form.register('type')}
+        >
           <option value="">All types</option>
           {filterTransactionTypes.map((option) => (
             <option key={option} value={option}>
@@ -116,32 +173,58 @@ export function FilterBar({
             </option>
           ))}
         </select>
-        <select
-          className="select"
-          aria-label="Category"
-          disabled={optionsLoading}
-          {...form.register('categoryId')}
-        >
-          <option value="">All categories</option>
-          {categories.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="select"
-          aria-label="Account"
-          disabled={optionsLoading}
-          {...form.register('walletId')}
-        >
-          <option value="">All accounts</option>
-          {wallets.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
+        <div>
+          <label className="sr-only" htmlFor="transaction-filter-category">
+            Category
+          </label>
+          <Controller
+            control={control}
+            name="categoryId"
+            render={({ field }) => (
+              <CategoryCombobox
+                id="transaction-filter-category"
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                categories={categories}
+                kind={selectedCategoryKind}
+                emptyLabel={categoryEnabled ? 'All categories' : 'Not used for this type'}
+                placeholder="Search categories"
+                ariaLabel="Category"
+                disabled={!categoryEnabled || optionsLoading}
+                loading={optionsLoading && categoryEnabled}
+                error={categoriesError}
+                onRetry={onCategoriesRetry}
+              />
+            )}
+          />
+        </div>
+        <Controller
+          control={control}
+          name="walletId"
+          render={({ field }) => (
+            <SearchableSelect
+              id="transaction-filter-wallet"
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              options={[
+                { value: '', label: 'All accounts' },
+                ...wallets.map((wallet) => ({
+                  value: wallet.id,
+                  label: wallet.name,
+                  description: `${wallet.type.toLowerCase()} · ${wallet.currency}`,
+                  keywords: [wallet.type, wallet.currency],
+                })),
+              ]}
+              ariaLabel="Account"
+              emptyLabel="All accounts"
+              placeholder="Search accounts"
+              disabled={optionsLoading}
+              loading={optionsLoading}
+            />
+          )}
+        />
         <input
           className="input"
           type="date"

@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
   Equals,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -9,6 +10,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { NumberGrouping, ThemePreference } from '../entities/User';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const normalizeCurrency = ({ value }: { value: unknown }) =>
@@ -48,4 +50,18 @@ export class ChangePasswordDto {
     message: 'New password must include an uppercase letter, a lowercase letter, and a digit.',
   })
   newPassword!: string;
+}
+
+export class UpdatePreferencesDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(NumberGrouping, {
+    message: 'numberGrouping must be either INDIAN or INTERNATIONAL.',
+  })
+  numberGrouping?: NumberGrouping;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(ThemePreference, {
+    message: 'themePreference must be one of SYSTEM, LIGHT, or DARK.',
+  })
+  themePreference?: ThemePreference;
 }

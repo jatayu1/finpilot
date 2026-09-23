@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BadgeIndianRupee,
@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CarFront,
   ChartNoAxesCombined,
+  ChevronDown,
   CircleCheck,
   CreditCard,
   HandCoins,
@@ -15,6 +16,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   WalletCards,
 } from 'lucide-react';
@@ -29,9 +31,16 @@ import {
 } from '../components/LiabilityPaymentModal';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
+import { MoneyInput } from '../components/MoneyInput';
+import {
+  PortfolioKindCombobox,
+  type PortfolioBuiltInKind,
+} from '../components/PortfolioKindCombobox';
+import { RecordHistoryModal } from '../components/RecordHistoryModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useResource } from '../hooks/useResource';
+import { usePortfolioKindOptions } from '../hooks/usePortfolioKindOptions';
 import { getApiErrorMessage, monthlyPlansApi, portfolioApi, walletsApi } from '../services';
 import { estimateLiabilityPayoff, remainingMonthlyPayment } from '../utils/liabilityPayment';
 import type {
@@ -40,23 +49,24 @@ import type {
   CreateAssetInput,
   CreateLiabilityInput,
   CreateLiabilityPaymentInput,
+  FinancialRecordSummary,
   Liability,
   LiabilityKind,
 } from '../types';
 
 const nonNegativeMoneyPattern = /^\d{1,12}(?:\.\d{1,2})?$/;
 
-const assetKinds: Array<{ value: AssetKind; label: string }> = [
-  { value: 'PROPERTY', label: 'Property' },
-  { value: 'VEHICLE', label: 'Vehicle' },
-  { value: 'INVESTMENT', label: 'Investment' },
+const assetKinds: Array<PortfolioBuiltInKind<AssetKind>> = [
+  { value: 'PROPERTY', label: 'Property', keywords: ['properties', 'real estate'] },
+  { value: 'VEHICLE', label: 'Vehicle', keywords: ['vehicles', 'car', 'cars'] },
+  { value: 'INVESTMENT', label: 'Investment', keywords: ['investments'] },
   { value: 'OTHER', label: 'Other' },
 ];
 
-const liabilityKinds: Array<{ value: LiabilityKind; label: string }> = [
-  { value: 'LOAN', label: 'Loan' },
-  { value: 'CREDIT_CARD', label: 'Credit card' },
-  { value: 'OTHER', label: 'Other' },
+const liabilityKinds: Array<PortfolioBuiltInKind<LiabilityKind>> = [
+  { value: 'LOAN', label: 'Loan', keywords: ['loans', 'mortgage', 'mortgages'] },
+  { value: 'CREDIT_CARD', label: 'Credit card', keywords: ['credit cards', 'creditcard'] },
+  { value: 'OTHER', label: 'Other', keywords: ['other debt'] },
 ];
 
 const assetIcons: Record<AssetKind, typeof Building2> = {
@@ -82,6 +92,7 @@ const liabilityKindLabels = Object.fromEntries(
 type AssetForm = {
   name: string;
   kind: AssetKind;
+  kindOptionId: string;
   value: string;
   asOf: string;
   note: string;
@@ -90,6 +101,7 @@ type AssetForm = {
 type LiabilityForm = {
   name: string;
   kind: LiabilityKind;
+  kindOptionId: string;
   balance: string;
   monthlyPayment: string;
   monthlyPaymentDueDay: string;
@@ -143,6 +155,8 @@ export default function PortfolioPage() {
   const portfolio = useResource(() => portfolioApi.getPortfolio(), []);
   const wallets = useResource(() => walletsApi.listWallets(), []);
   const monthlyPlans = useResource(() => monthlyPlansApi.getMonthlyPlans(currentPlanMonth), []);
+  const assetKindOptions = usePortfolioKindOptions('ASSET');
+  const liabilityKindOptions = usePortfolioKindOptions('LIABILITY');
 
   const [assetEditorOpen, setAssetEditorOpen] = useState(false);
   const [liabilityEditorOpen, setLiabilityEditorOpen] = useState(false);
@@ -150,21 +164,64 @@ export default function PortfolioPage() {
   const [editingLiability, setEditingLiability] = useState<Liability | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<LiabilityPaymentTarget | null>(null);
+  const [paymentHistoryTarget, setPaymentHistoryTarget] = useState<Liability | null>(null);
+  const [paymentHistoryMonth, setPaymentHistoryMonth] = useState(currentPlanMonth);
+  const [reversingPayment, setReversingPayment] = useState<{
+    liability: Liability;
+    record: FinancialRecordSummary;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentReversalBusy, setPaymentReversalBusy] = useState(false);
   const [assetFormError, setAssetFormError] = useState<string | null>(null);
   const [liabilityFormError, setLiabilityFormError] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paidOffArchiveState, setPaidOffArchiveState] = useState<{
+    key: string;
+    expanded: boolean;
+  } | null>(null);
   const paymentInFlight = useRef(false);
+  const paymentReversalInFlight = useRef(false);
   const handledTargetRef = useRef<string | null>(null);
 
+  const paidOffLiabilities =
+    portfolio.data?.liabilities.filter((liability) => isZeroMoney(liability.balance)) ?? [];
+  const paidOffArchiveKey = paidOffLiabilities
+    .map(({ id }) => id)
+    .sort()
+    .join('|');
+  const targetedPaidOffLiability = targetLiabilityId
+    ? paidOffLiabilities.find(({ id }) => id === targetLiabilityId)
+    : null;
+  const paidOffArchiveExpanded =
+    paidOffArchiveKey.length > 0 &&
+    (paidOffArchiveState?.key === paidOffArchiveKey
+      ? paidOffArchiveState.expanded
+      : Boolean(targetedPaidOffLiability));
+
+  const paymentHistory = useResource(
+    () =>
+      paymentHistoryTarget
+        ? portfolioApi.listLiabilityPayments(paymentHistoryTarget.id, paymentHistoryMonth)
+        : Promise.resolve([] as FinancialRecordSummary[]),
+    [paymentHistoryTarget?.id ?? null, paymentHistoryMonth],
+  );
+
   const assetForm = useForm<AssetForm>({
-    defaultValues: { name: '', kind: 'PROPERTY', value: '', asOf: today, note: '' },
+    defaultValues: {
+      name: '',
+      kind: 'PROPERTY',
+      kindOptionId: '',
+      value: '',
+      asOf: today,
+      note: '',
+    },
   });
   const liabilityForm = useForm<LiabilityForm>({
     defaultValues: {
       name: '',
       kind: 'LOAN',
+      kindOptionId: '',
       balance: '',
       monthlyPayment: '',
       monthlyPaymentDueDay: '1',
@@ -172,6 +229,9 @@ export default function PortfolioPage() {
       note: '',
     },
   });
+  const selectedAssetKind = useWatch({ control: assetForm.control, name: 'kind' }) ?? 'PROPERTY';
+  const selectedLiabilityKind =
+    useWatch({ control: liabilityForm.control, name: 'kind' }) ?? 'LOAN';
 
   useEffect(() => {
     if (!targetLiabilityId || handledTargetRef.current === targetLiabilityId || portfolio.loading) {
@@ -181,19 +241,29 @@ export default function PortfolioPage() {
       (liability) => liability.id === targetLiabilityId,
     );
     if (!target) return;
-    handledTargetRef.current = targetLiabilityId;
+    if (isZeroMoney(target.balance) && !paidOffArchiveExpanded) return;
     window.setTimeout(() => {
-      document.getElementById(`portfolio-liability-${target.id}`)?.scrollIntoView({
+      const targetElement = document.getElementById(`portfolio-liability-${target.id}`);
+      if (!targetElement) return;
+      handledTargetRef.current = targetLiabilityId;
+      targetElement.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
       });
     }, 0);
-  }, [portfolio.data?.liabilities, portfolio.loading, targetLiabilityId]);
+  }, [paidOffArchiveExpanded, portfolio.data?.liabilities, portfolio.loading, targetLiabilityId]);
 
   function openCreateAsset() {
     setEditingAsset(null);
     setAssetFormError(null);
-    assetForm.reset({ name: '', kind: 'PROPERTY', value: '', asOf: portfolioToday(), note: '' });
+    assetForm.reset({
+      name: '',
+      kind: 'PROPERTY',
+      kindOptionId: '',
+      value: '',
+      asOf: portfolioToday(),
+      note: '',
+    });
     setAssetEditorOpen(true);
   }
 
@@ -203,6 +273,7 @@ export default function PortfolioPage() {
     assetForm.reset({
       name: asset.name,
       kind: asset.kind,
+      kindOptionId: asset.kindOptionId ?? asset.kindOption?.id ?? '',
       value: asset.value,
       asOf: asset.asOf,
       note: asset.note ?? '',
@@ -211,7 +282,7 @@ export default function PortfolioPage() {
   }
 
   function closeAssetEditor() {
-    if (busy) return;
+    if (busy || assetKindOptions.mutationBusy) return;
     setAssetEditorOpen(false);
     setEditingAsset(null);
     setAssetFormError(null);
@@ -223,6 +294,7 @@ export default function PortfolioPage() {
     liabilityForm.reset({
       name: '',
       kind: 'LOAN',
+      kindOptionId: '',
       balance: '',
       monthlyPayment: '',
       monthlyPaymentDueDay: '1',
@@ -238,6 +310,7 @@ export default function PortfolioPage() {
     liabilityForm.reset({
       name: liability.name,
       kind: liability.kind,
+      kindOptionId: liability.kindOptionId ?? liability.kindOption?.id ?? '',
       balance: liability.balance,
       monthlyPayment: liability.monthlyPayment ?? '',
       monthlyPaymentDueDay: String(liability.monthlyPaymentDueDay ?? 1),
@@ -248,16 +321,40 @@ export default function PortfolioPage() {
   }
 
   function closeLiabilityEditor() {
-    if (busy) return;
+    if (busy || liabilityKindOptions.mutationBusy) return;
     setLiabilityEditorOpen(false);
     setEditingLiability(null);
     setLiabilityFormError(null);
   }
 
+  async function renameAssetKind(id: string, input: { name: string }) {
+    const renamed = await assetKindOptions.renameKind(id, input);
+    await portfolio.reload();
+    return renamed;
+  }
+
+  async function deleteAssetKind(id: string) {
+    await assetKindOptions.deleteKind(id);
+    await portfolio.reload();
+  }
+
+  async function renameLiabilityKind(id: string, input: { name: string }) {
+    const renamed = await liabilityKindOptions.renameKind(id, input);
+    await Promise.all([portfolio.reload(), monthlyPlans.reload()]);
+    return renamed;
+  }
+
+  async function deleteLiabilityKind(id: string) {
+    await liabilityKindOptions.deleteKind(id);
+    await Promise.all([portfolio.reload(), monthlyPlans.reload()]);
+  }
+
   async function saveAsset(values: AssetForm) {
+    if (busy || assetKindOptions.mutationBusy) return;
     const input: CreateAssetInput = {
       name: values.name.trim(),
       kind: values.kind,
+      kindOptionId: values.kindOptionId || null,
       value: values.value,
       asOf: values.asOf,
       note: values.note.trim() || null,
@@ -280,9 +377,11 @@ export default function PortfolioPage() {
   }
 
   async function saveLiability(values: LiabilityForm) {
+    if (busy || liabilityKindOptions.mutationBusy) return;
     const input: CreateLiabilityInput = {
       name: values.name.trim(),
       kind: values.kind,
+      kindOptionId: values.kindOptionId || null,
       balance: values.balance,
       monthlyPayment: values.monthlyPayment.trim() || null,
       monthlyPaymentDueDay: values.monthlyPayment.trim()
@@ -344,6 +443,28 @@ export default function PortfolioPage() {
     }
   }
 
+  async function reverseSelectedPayment() {
+    if (!reversingPayment || paymentReversalInFlight.current) return;
+    paymentReversalInFlight.current = true;
+    setPaymentReversalBusy(true);
+    try {
+      await portfolioApi.reverseLiabilityPayment(
+        reversingPayment.liability.id,
+        reversingPayment.record.id,
+      );
+      toast.success('Payment reversed; the account and liability were restored.');
+      setReversingPayment(null);
+      setPaymentHistoryTarget(null);
+      await Promise.all([portfolio.reload(), wallets.reload(), monthlyPlans.reload()]);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not reverse this liability payment.'));
+      await paymentHistory.reload();
+    } finally {
+      paymentReversalInFlight.current = false;
+      setPaymentReversalBusy(false);
+    }
+  }
+
   async function removeRecord() {
     if (!deleting) return;
     setBusy(true);
@@ -368,6 +489,271 @@ export default function PortfolioPage() {
   const summary = snapshot?.summary;
   const currency = summary?.currency ?? user?.baseCurrency ?? 'INR';
   const negativeNetWorth = summary?.netWorth.trim().startsWith('-') ?? false;
+  const activeLiabilities =
+    snapshot?.liabilities.filter((liability) => !isZeroMoney(liability.balance)) ?? [];
+
+  function renderLiabilityCard(liability: Liability) {
+    const Icon = liabilityIcons[liability.kind];
+    const paidOff = isZeroMoney(liability.balance);
+    const monthlyDue = remainingMonthlyPayment(liability);
+    const hasMonthlyPlan = liability.monthlyPayment !== null;
+    const linkedMonthlyPlan = monthlyPlans.data?.plans.find(
+      (plan) => plan.liabilityId === liability.id,
+    );
+    const monthlyPlanApplies = linkedMonthlyPlan
+      ? linkedMonthlyPlan.isActive &&
+        currentPlanMonth >= linkedMonthlyPlan.startMonth &&
+        (!linkedMonthlyPlan.endMonth || currentPlanMonth <= linkedMonthlyPlan.endMonth) &&
+        linkedMonthlyPlan.monthState.status !== 'COMPLETED'
+      : !hasMonthlyPlan;
+    const payoffEstimate = estimateLiabilityPayoff(liability, today);
+    const installmentsLabel = payoffEstimate
+      ? `${emiCountFormatter.format(payoffEstimate.installmentsLeft)} EMI${payoffEstimate.installmentsLeft === 1n ? '' : 's'} left`
+      : null;
+    const paymentStatus = paidOff
+      ? 'PAID_OFF'
+      : hasMonthlyPlan
+        ? !monthlyPlanApplies
+          ? 'PLAN_INACTIVE'
+          : liability.paidThisMonth
+            ? 'PAID_THIS_MONTH'
+            : 'EMI_DUE'
+        : 'NO_SCHEDULE';
+    const paymentStatusLabel = paidOff
+      ? 'Paid off'
+      : hasMonthlyPlan
+        ? !monthlyPlanApplies
+          ? !linkedMonthlyPlan
+            ? 'Check monthly plan'
+            : !linkedMonthlyPlan.isActive
+              ? 'EMI paused'
+              : currentPlanMonth < linkedMonthlyPlan.startMonth
+                ? 'Starts later'
+                : 'EMI plan ended'
+          : liability.paidThisMonth
+            ? 'Paid this month'
+            : 'EMI due'
+        : 'No EMI set';
+    const paymentStatusTone: 'success' | 'warning' | 'neutral' = paidOff
+      ? 'success'
+      : hasMonthlyPlan && !monthlyPlanApplies
+        ? 'neutral'
+        : liability.paidThisMonth
+          ? 'success'
+          : hasMonthlyPlan && monthlyPlanApplies
+            ? 'warning'
+            : 'neutral';
+
+    return (
+      <article
+        id={`portfolio-liability-${liability.id}`}
+        className={`card portfolio-record portfolio-liability-record${paidOff ? ' is-paid-off' : ''}${targetLiabilityId === liability.id ? ' is-targeted' : ''}`}
+        key={liability.id}
+      >
+        <div className="liability-card-header">
+          <div className="portfolio-record-heading liability-card-identity">
+            <span className="row-icon portfolio-liability-icon">
+              <Icon size={19} aria-hidden="true" />
+            </span>
+            <div>
+              <span className="badge badge-muted">
+                {liabilityKindOptions.options.find(
+                  (option) => option.id === (liability.kindOptionId ?? liability.kindOption?.id),
+                )?.name ??
+                  liability.kindOption?.name ??
+                  liabilityKindLabels[liability.kind]}
+              </span>
+              <h3>{liability.name}</h3>
+            </div>
+          </div>
+          <div className="liability-balance-block">
+            <span className="liability-balance-label">Outstanding balance</span>
+            <strong className="portfolio-record-value portfolio-record-value-negative">
+              <Money amount={liability.balance} currency={currency} />
+            </strong>
+            <span className="portfolio-as-of">
+              <CalendarDays size={14} aria-hidden="true" /> Updated {readableDate(liability.asOf)}
+            </span>
+          </div>
+        </div>
+        <div
+          className={`liability-repayment-panel${paidOff || (monthlyPlanApplies && liability.paidThisMonth) ? ' is-complete' : ''}${!hasMonthlyPlan && !paidOff ? ' has-no-plan' : ''}`}
+        >
+          {liability.creditFacilityId && (
+            <Link
+              className="liability-monthly-plan-link"
+              to={`/credit?facility=${liability.creditFacilityId}`}
+            >
+              <CreditCard size={14} aria-hidden="true" /> View linked credit limit and usage
+            </Link>
+          )}
+          <div className="liability-repayment-heading">
+            <div>
+              <span className="liability-section-label">Linked monthly expense</span>
+              <strong>
+                {paidOff ? (
+                  'Balance cleared'
+                ) : liability.monthlyPayment ? (
+                  <>
+                    <Money amount={liability.monthlyPayment} currency={currency} /> EMI
+                  </>
+                ) : (
+                  'No EMI plan'
+                )}
+              </strong>
+            </div>
+            <StatusBadge
+              status={paymentStatus}
+              label={paymentStatusLabel}
+              tone={paymentStatusTone}
+            />
+          </div>
+          {paidOff ? (
+            <p>
+              {liability.creditFacilityId
+                ? 'Nothing remains to pay. New usage or balance corrections belong on the Credit page.'
+                : 'Nothing remains to pay. You can edit the liability if its balance changes later.'}
+            </p>
+          ) : liability.monthlyPayment ? (
+            !monthlyPlanApplies ? (
+              <p>Resume or update this EMI from the Monthly plan page.</p>
+            ) : payoffEstimate && installmentsLabel ? (
+              <div
+                className="liability-payoff-estimate"
+                role="note"
+                aria-label={`${installmentsLabel}. Final EMI due ${payoffEstimate.completionMonth ?? 'outside the supported calendar range'}. This principal-only estimate excludes interest and future changes.`}
+              >
+                <span>
+                  <CalendarDays size={13} aria-hidden="true" />
+                  <strong>{installmentsLabel}</strong>
+                </span>
+                <span>
+                  Final EMI due{' '}
+                  <strong>{payoffEstimate.completionMonth ?? 'Beyond supported date'}</strong>
+                </span>
+                <small>Based on current balance and EMI; interest excluded.</small>
+              </div>
+            ) : null
+          ) : (
+            <p>Create an optional EMI plan for this debt from either page.</p>
+          )}
+          <Link
+            className="liability-monthly-plan-link"
+            to={`/monthly-plan?liability=${liability.id}`}
+          >
+            <CalendarDays size={13} aria-hidden="true" />
+            {hasMonthlyPlan ? 'Manage in Monthly plan' : 'Create in Monthly plan'}
+          </Link>
+          <button
+            type="button"
+            className="button button-secondary button-small liability-payment-history-button"
+            aria-label={`Review or reverse recorded payments for ${liability.name}`}
+            onClick={() => {
+              setPaymentHistoryMonth(currentPlanMonth);
+              setPaymentHistoryTarget(liability);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" /> Review / reverse payments
+          </button>
+        </div>
+        {liability.note && (
+          <p className="liability-card-note">
+            <Info size={14} aria-hidden="true" />
+            <span title={liability.note}>{liability.note}</span>
+          </p>
+        )}
+        {!paidOff && (
+          <div
+            className="liability-payment-actions"
+            role="group"
+            aria-label={`Payment actions for ${liability.name}`}
+          >
+            {hasMonthlyPlan ? (
+              monthlyPlanApplies &&
+              !liability.paidThisMonth && (
+                <button
+                  type="button"
+                  className="button button-primary liability-monthly-button"
+                  aria-label={`Record this month's EMI for ${liability.name}`}
+                  onClick={() => openPayment(liability, 'MONTHLY')}
+                >
+                  <HandCoins size={16} />
+                  <span className="liability-action-copy">
+                    <span className="liability-action-copy-wide">Record this month's EMI</span>
+                    <span className="liability-action-copy-compact">Record EMI</span>
+                  </span>
+                  {monthlyDue && (
+                    <span className="liability-action-amount">
+                      <Money amount={monthlyDue} currency={currency} />
+                    </span>
+                  )}
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="button button-secondary liability-monthly-button"
+                aria-label={`Create a linked monthly EMI for ${liability.name}`}
+                onClick={() => openEditLiability(liability)}
+              >
+                <CalendarDays size={16} /> Set EMI here
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-label={`Record a custom payment for ${liability.name}`}
+              onClick={() => openPayment(liability, 'CUSTOM')}
+            >
+              <BadgeIndianRupee size={16} />
+              <span className="liability-action-copy-wide">Custom payment</span>
+              <span className="liability-action-copy-compact">Custom</span>
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-label={`Record ${liability.name} as paid in full`}
+              onClick={() => openPayment(liability, 'FULL')}
+            >
+              <CircleCheck size={16} />
+              <span className="liability-action-copy-wide">Record paid in full</span>
+              <span className="liability-action-copy-compact">Paid in full</span>
+            </button>
+          </div>
+        )}
+        <div className="portfolio-record-actions liability-manage-actions">
+          <span className="liability-manage-label">Manage liability</span>
+          <div className="cluster">
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              aria-label={`Edit ${liability.name}`}
+              onClick={() => openEditLiability(liability)}
+            >
+              <Pencil size={14} /> Edit
+            </button>
+            {liability.creditFacilityId ? (
+              <Link
+                className="button button-ghost button-small"
+                to={`/credit?facility=${liability.creditFacilityId}`}
+              >
+                <CreditCard size={14} aria-hidden="true" /> Manage credit link
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="button button-ghost button-small portfolio-delete-button"
+                aria-label={`Delete ${liability.name}`}
+                onClick={() => setDeleting({ recordType: 'liability', record: liability })}
+              >
+                <Trash2 size={14} /> Delete
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <AppShell
@@ -413,7 +799,14 @@ export default function PortfolioPage() {
                 </p>
                 <div className="portfolio-counts" aria-label="Portfolio record counts">
                   <span>{recordCount(summary.assetCount, 'asset')}</span>
-                  <span>{recordCount(summary.liabilityCount, 'liability', 'liabilities')}</span>
+                  <span>
+                    {recordCount(
+                      activeLiabilities.length,
+                      'active liability',
+                      'active liabilities',
+                    )}
+                  </span>
+                  <span>{paidOffLiabilities.length} paid off</span>
                   <span>{summary.currency}</span>
                 </div>
               </div>
@@ -496,7 +889,7 @@ export default function PortfolioPage() {
                   </button>
                 }
               >
-                <div className="grid portfolio-record-grid">
+                <div className="record-grid portfolio-record-grid">
                   {snapshot.assets.map((asset) => {
                     const Icon = assetIcons[asset.kind];
                     return (
@@ -507,7 +900,12 @@ export default function PortfolioPage() {
                           </span>
                           <div>
                             <span className="badge badge-success">
-                              {assetKindLabels[asset.kind]}
+                              {assetKindOptions.options.find(
+                                (option) =>
+                                  option.id === (asset.kindOptionId ?? asset.kindOption?.id),
+                              )?.name ??
+                                asset.kindOption?.name ??
+                                assetKindLabels[asset.kind]}
                             </span>
                             <h3>{asset.name}</h3>
                           </div>
@@ -558,9 +956,9 @@ export default function PortfolioPage() {
               </AsyncBoundary>
             </section>
 
-            <section className="section" aria-label="Liabilities">
+            <section className="section" aria-label="Active liabilities">
               <SectionHeader
-                title="Liabilities"
+                title="Active liabilities"
                 description="Loans, credit-card debt, and other outstanding balances"
                 action={
                   <button
@@ -574,9 +972,15 @@ export default function PortfolioPage() {
               />
               <AsyncBoundary
                 loading={false}
-                isEmpty={!snapshot.liabilities.length}
-                emptyTitle="No liabilities yet"
-                emptyMessage="Add what you owe so your net worth stays honest and complete."
+                isEmpty={!activeLiabilities.length}
+                emptyTitle={
+                  paidOffLiabilities.length ? 'No outstanding liabilities' : 'No liabilities yet'
+                }
+                emptyMessage={
+                  paidOffLiabilities.length
+                    ? 'Everything you recorded here is paid off. Those records remain available in the archive below.'
+                    : 'Add what you owe so your net worth stays honest and complete.'
+                }
                 emptyMedia={false}
                 emptyAction={
                   <button
@@ -584,254 +988,12 @@ export default function PortfolioPage() {
                     className="button button-primary"
                     onClick={openCreateLiability}
                   >
-                    Add your first liability
+                    {paidOffLiabilities.length ? 'Add a new liability' : 'Add your first liability'}
                   </button>
                 }
               >
-                <div className="grid portfolio-record-grid portfolio-liability-grid">
-                  {snapshot.liabilities.map((liability) => {
-                    const Icon = liabilityIcons[liability.kind];
-                    const paidOff = isZeroMoney(liability.balance);
-                    const monthlyDue = remainingMonthlyPayment(liability);
-                    const hasMonthlyPlan = liability.monthlyPayment !== null;
-                    const linkedMonthlyPlan = monthlyPlans.data?.plans.find(
-                      (plan) => plan.liabilityId === liability.id,
-                    );
-                    const monthlyPlanApplies = linkedMonthlyPlan
-                      ? linkedMonthlyPlan.isActive &&
-                        currentPlanMonth >= linkedMonthlyPlan.startMonth &&
-                        (!linkedMonthlyPlan.endMonth ||
-                          currentPlanMonth <= linkedMonthlyPlan.endMonth) &&
-                        linkedMonthlyPlan.monthState.status !== 'COMPLETED'
-                      : !hasMonthlyPlan;
-                    const payoffEstimate = estimateLiabilityPayoff(liability, today);
-                    const installmentsLabel = payoffEstimate
-                      ? `${emiCountFormatter.format(payoffEstimate.installmentsLeft)} EMI${payoffEstimate.installmentsLeft === 1n ? '' : 's'} left`
-                      : null;
-                    const paymentStatus = paidOff
-                      ? 'PAID_OFF'
-                      : hasMonthlyPlan
-                        ? !monthlyPlanApplies
-                          ? 'PLAN_INACTIVE'
-                          : liability.paidThisMonth
-                            ? 'PAID_THIS_MONTH'
-                            : 'EMI_DUE'
-                        : 'NO_SCHEDULE';
-                    const paymentStatusLabel = paidOff
-                      ? 'Paid off'
-                      : hasMonthlyPlan
-                        ? !monthlyPlanApplies
-                          ? !linkedMonthlyPlan
-                            ? 'Check monthly plan'
-                            : !linkedMonthlyPlan.isActive
-                              ? 'EMI paused'
-                              : currentPlanMonth < linkedMonthlyPlan.startMonth
-                                ? 'Starts later'
-                                : 'EMI plan ended'
-                          : liability.paidThisMonth
-                            ? 'Paid this month'
-                            : 'EMI due'
-                        : 'No EMI set';
-                    const paymentStatusTone: 'success' | 'warning' | 'neutral' = paidOff
-                      ? 'success'
-                      : hasMonthlyPlan && !monthlyPlanApplies
-                        ? 'neutral'
-                        : liability.paidThisMonth
-                          ? 'success'
-                          : hasMonthlyPlan && monthlyPlanApplies
-                            ? 'warning'
-                            : 'neutral';
-                    return (
-                      <article
-                        id={`portfolio-liability-${liability.id}`}
-                        className={`card portfolio-record portfolio-liability-record${paidOff ? ' is-paid-off' : ''}${targetLiabilityId === liability.id ? ' is-targeted' : ''}`}
-                        key={liability.id}
-                      >
-                        <div className="liability-card-header">
-                          <div className="portfolio-record-heading liability-card-identity">
-                            <span className="row-icon portfolio-liability-icon">
-                              <Icon size={19} aria-hidden="true" />
-                            </span>
-                            <div>
-                              <span className="badge badge-muted">
-                                {liabilityKindLabels[liability.kind]}
-                              </span>
-                              <h3>{liability.name}</h3>
-                            </div>
-                          </div>
-                          <div className="liability-balance-block">
-                            <span className="liability-balance-label">Outstanding balance</span>
-                            <strong className="portfolio-record-value portfolio-record-value-negative">
-                              <Money amount={liability.balance} currency={currency} />
-                            </strong>
-                            <span className="portfolio-as-of">
-                              <CalendarDays size={14} aria-hidden="true" /> Updated{' '}
-                              {readableDate(liability.asOf)}
-                            </span>
-                          </div>
-                        </div>
-                        <div
-                          className={`liability-repayment-panel${paidOff || (monthlyPlanApplies && liability.paidThisMonth) ? ' is-complete' : ''}${!hasMonthlyPlan && !paidOff ? ' has-no-plan' : ''}`}
-                        >
-                          <div className="liability-repayment-heading">
-                            <div>
-                              <span className="liability-section-label">
-                                Linked monthly expense
-                              </span>
-                              <strong>
-                                {paidOff ? (
-                                  'Balance cleared'
-                                ) : liability.monthlyPayment ? (
-                                  <>
-                                    <Money amount={liability.monthlyPayment} currency={currency} />{' '}
-                                    EMI
-                                  </>
-                                ) : (
-                                  'No EMI plan'
-                                )}
-                              </strong>
-                            </div>
-                            <StatusBadge
-                              status={paymentStatus}
-                              label={paymentStatusLabel}
-                              tone={paymentStatusTone}
-                            />
-                          </div>
-                          {paidOff ? (
-                            <p>
-                              Nothing remains to pay. You can edit the liability if its balance
-                              changes later.
-                            </p>
-                          ) : liability.monthlyPayment ? (
-                            !monthlyPlanApplies ? (
-                              <p>Resume or update this EMI from the Monthly plan page.</p>
-                            ) : payoffEstimate && installmentsLabel ? (
-                              <div
-                                className="liability-payoff-estimate"
-                                role="note"
-                                aria-label={`${installmentsLabel}. Estimated completion ${payoffEstimate.completionMonth ?? 'is outside the supported calendar range'}. This principal-only estimate excludes interest and future changes.`}
-                              >
-                                <span>
-                                  <CalendarDays size={13} aria-hidden="true" />
-                                  <strong>{installmentsLabel}</strong>
-                                </span>
-                                <span>
-                                  Est. completion{' '}
-                                  <strong>
-                                    {payoffEstimate.completionMonth ?? 'Beyond supported date'}
-                                  </strong>
-                                </span>
-                                <small>Based on current balance and EMI; interest excluded.</small>
-                              </div>
-                            ) : null
-                          ) : (
-                            <p>Create an optional EMI plan for this debt from either page.</p>
-                          )}
-                          <Link
-                            className="liability-monthly-plan-link"
-                            to={`/monthly-plan?liability=${liability.id}`}
-                          >
-                            <CalendarDays size={13} aria-hidden="true" />
-                            {hasMonthlyPlan ? 'Manage in Monthly plan' : 'Create in Monthly plan'}
-                          </Link>
-                        </div>
-                        {liability.note && (
-                          <p className="liability-card-note">
-                            <Info size={14} aria-hidden="true" />
-                            <span title={liability.note}>{liability.note}</span>
-                          </p>
-                        )}
-                        {!paidOff && (
-                          <div
-                            className="liability-payment-actions"
-                            role="group"
-                            aria-label={`Payment actions for ${liability.name}`}
-                          >
-                            {hasMonthlyPlan ? (
-                              monthlyPlanApplies &&
-                              !liability.paidThisMonth && (
-                                <button
-                                  type="button"
-                                  className="button button-primary liability-monthly-button"
-                                  aria-label={`Record this month's EMI for ${liability.name}`}
-                                  onClick={() => openPayment(liability, 'MONTHLY')}
-                                >
-                                  <HandCoins size={16} />
-                                  <span className="liability-action-copy">
-                                    <span className="liability-action-copy-wide">
-                                      Record this month's EMI
-                                    </span>
-                                    <span className="liability-action-copy-compact">
-                                      Record EMI
-                                    </span>
-                                  </span>
-                                  {monthlyDue && (
-                                    <span className="liability-action-amount">
-                                      <Money amount={monthlyDue} currency={currency} />
-                                    </span>
-                                  )}
-                                </button>
-                              )
-                            ) : (
-                              <button
-                                type="button"
-                                className="button button-secondary liability-monthly-button"
-                                aria-label={`Create a linked monthly EMI for ${liability.name}`}
-                                onClick={() => openEditLiability(liability)}
-                              >
-                                <CalendarDays size={16} /> Set EMI here
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              aria-label={`Record a custom payment for ${liability.name}`}
-                              onClick={() => openPayment(liability, 'CUSTOM')}
-                            >
-                              <BadgeIndianRupee size={16} />
-                              <span className="liability-action-copy-wide">Custom payment</span>
-                              <span className="liability-action-copy-compact">Custom</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              aria-label={`Record ${liability.name} as paid in full`}
-                              onClick={() => openPayment(liability, 'FULL')}
-                            >
-                              <CircleCheck size={16} />
-                              <span className="liability-action-copy-wide">
-                                Record paid in full
-                              </span>
-                              <span className="liability-action-copy-compact">Paid in full</span>
-                            </button>
-                          </div>
-                        )}
-                        <div className="portfolio-record-actions liability-manage-actions">
-                          <span className="liability-manage-label">Manage liability</span>
-                          <div className="cluster">
-                            <button
-                              type="button"
-                              className="button button-ghost button-small"
-                              aria-label={`Edit ${liability.name}`}
-                              onClick={() => openEditLiability(liability)}
-                            >
-                              <Pencil size={14} /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="button button-ghost button-small portfolio-delete-button"
-                              aria-label={`Delete ${liability.name}`}
-                              onClick={() =>
-                                setDeleting({ recordType: 'liability', record: liability })
-                              }
-                            >
-                              <Trash2 size={14} /> Delete
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
+                <div className="record-grid portfolio-record-grid portfolio-liability-grid">
+                  {activeLiabilities.map(renderLiabilityCard)}
                   <button
                     type="button"
                     className="card interactive add-item-card portfolio-add-card"
@@ -851,6 +1013,78 @@ export default function PortfolioPage() {
                 </div>
               </AsyncBoundary>
             </section>
+
+            {!!paidOffLiabilities.length && (
+              <>
+                <div className="archive-disclosure-row">
+                  <button
+                    type="button"
+                    className="button button-secondary button-small archive-disclosure-button"
+                    aria-label={`${paidOffArchiveExpanded ? 'Hide' : 'Show'} paid-off liabilities (${paidOffLiabilities.length})`}
+                    aria-expanded={paidOffArchiveExpanded}
+                    aria-controls="paid-off-liabilities-archive"
+                    onClick={() =>
+                      setPaidOffArchiveState({
+                        key: paidOffArchiveKey,
+                        expanded: !paidOffArchiveExpanded,
+                      })
+                    }
+                  >
+                    <CircleCheck size={16} aria-hidden="true" />
+                    <span>{paidOffArchiveExpanded ? 'Hide' : 'Show'} paid-off liabilities</span>
+                    <span className="archive-disclosure-count" aria-hidden="true">
+                      {paidOffLiabilities.length}
+                    </span>
+                    <ChevronDown
+                      className="archive-disclosure-chevron"
+                      size={15}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+                <div
+                  id="paid-off-liabilities-archive"
+                  className="archive-disclosure-content"
+                  hidden={!paidOffArchiveExpanded}
+                >
+                  {paidOffArchiveExpanded && (
+                    <section
+                      className="section portfolio-liability-archive"
+                      aria-label="Paid-off liabilities"
+                    >
+                      <SectionHeader
+                        title="Paid-off liabilities"
+                        description="Completed debts kept separately from what you still owe"
+                      />
+                      <div className="portfolio-liability-archive-panel">
+                        <div className="portfolio-liability-archive-note" role="note">
+                          <span className="portfolio-liability-archive-icon" aria-hidden="true">
+                            <CircleCheck size={18} />
+                          </span>
+                          <div>
+                            <strong>
+                              {recordCount(
+                                paidOffLiabilities.length,
+                                'cleared liability',
+                                'cleared liabilities',
+                              )}
+                            </strong>
+                            <span>
+                              These records and their payment history are retained. Editing a
+                              balance or reversing a payment can move one back to Active
+                              liabilities.
+                            </span>
+                          </div>
+                        </div>
+                        <div className="record-grid portfolio-record-grid portfolio-liability-grid portfolio-liability-archive-grid">
+                          {paidOffLiabilities.map(renderLiabilityCard)}
+                        </div>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              </>
+            )}
           </>
         )}
       </AsyncBoundary>
@@ -860,6 +1094,8 @@ export default function PortfolioPage() {
         onClose={closeAssetEditor}
         title={editingAsset ? 'Edit asset' : 'Add asset'}
         description={`Enter a current manual value in ${currency}. You can update it whenever the valuation changes.`}
+        closeOnBackdrop={!busy && !assetKindOptions.mutationBusy}
+        showCloseButton={!busy && !assetKindOptions.mutationBusy}
       >
         <form onSubmit={assetForm.handleSubmit(saveAsset)} className="stack">
           <FormError>{assetFormError}</FormError>
@@ -883,13 +1119,41 @@ export default function PortfolioPage() {
           </FormField>
           <div className="form-grid">
             <FormField label="Asset kind" htmlFor="asset-kind" required>
-              <select id="asset-kind" className="select" {...assetForm.register('kind')}>
-                {assetKinds.map((kind) => (
-                  <option key={kind.value} value={kind.value}>
-                    {kind.label}
-                  </option>
-                ))}
-              </select>
+              <input type="hidden" {...assetForm.register('kind')} />
+              <Controller
+                name="kindOptionId"
+                control={assetForm.control}
+                render={({ field }) => (
+                  <PortfolioKindCombobox
+                    id="asset-kind"
+                    scope="ASSET"
+                    kind={selectedAssetKind}
+                    kindOptionId={field.value}
+                    customKind="OTHER"
+                    builtInOptions={assetKinds}
+                    options={assetKindOptions.options}
+                    onChange={(selection) => {
+                      assetForm.setValue('kind', selection.kind, {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                      });
+                      field.onChange(selection.kindOptionId);
+                    }}
+                    selectedCustomName={editingAsset?.kindOption?.name}
+                    ariaLabel="Asset kind"
+                    placeholder="Search asset types"
+                    required
+                    disabled={busy}
+                    loading={assetKindOptions.loading}
+                    error={assetKindOptions.error}
+                    onRetry={assetKindOptions.reload}
+                    onCreate={assetKindOptions.createKind}
+                    onRename={renameAssetKind}
+                    onDelete={deleteAssetKind}
+                    allowManage
+                  />
+                )}
+              />
             </FormField>
             <FormField
               label="Current value"
@@ -897,18 +1161,24 @@ export default function PortfolioPage() {
               required
               error={assetForm.formState.errors.value?.message}
             >
-              <input
-                id="asset-value"
-                className="input"
-                inputMode="decimal"
-                placeholder="500000.00"
-                {...assetForm.register('value', {
+              <Controller
+                control={assetForm.control}
+                name="value"
+                rules={{
                   required: 'Current value is required.',
                   pattern: {
                     value: nonNegativeMoneyPattern,
                     message: 'Use a non-negative amount with at most two decimals.',
                   },
-                })}
+                }}
+                render={({ field }) => (
+                  <MoneyInput
+                    id="asset-value"
+                    className="input"
+                    placeholder="500000.00"
+                    {...field}
+                  />
+                )}
               />
             </FormField>
           </div>
@@ -950,12 +1220,16 @@ export default function PortfolioPage() {
             <button
               type="button"
               className="button button-secondary"
-              disabled={busy}
+              disabled={busy || assetKindOptions.mutationBusy}
               onClick={closeAssetEditor}
             >
               Cancel
             </button>
-            <button type="submit" className="button button-primary" disabled={busy}>
+            <button
+              type="submit"
+              className="button button-primary"
+              disabled={busy || assetKindOptions.mutationBusy}
+            >
               {busy ? 'Saving…' : editingAsset ? 'Save changes' : 'Add asset'}
             </button>
           </div>
@@ -967,6 +1241,8 @@ export default function PortfolioPage() {
         onClose={closeLiabilityEditor}
         title={editingLiability ? 'Edit liability' : 'Add liability'}
         description={`Enter the outstanding balance in ${currency}. Update it as repayments change what you owe.`}
+        closeOnBackdrop={!busy && !liabilityKindOptions.mutationBusy}
+        showCloseButton={!busy && !liabilityKindOptions.mutationBusy}
       >
         <form onSubmit={liabilityForm.handleSubmit(saveLiability)} className="stack">
           <FormError>{liabilityFormError}</FormError>
@@ -990,33 +1266,72 @@ export default function PortfolioPage() {
           </FormField>
           <div className="form-grid">
             <FormField label="Liability kind" htmlFor="liability-kind" required>
-              <select id="liability-kind" className="select" {...liabilityForm.register('kind')}>
-                {liabilityKinds.map((kind) => (
-                  <option key={kind.value} value={kind.value}>
-                    {kind.label}
-                  </option>
-                ))}
-              </select>
+              <input type="hidden" {...liabilityForm.register('kind')} />
+              <Controller
+                name="kindOptionId"
+                control={liabilityForm.control}
+                render={({ field }) => (
+                  <PortfolioKindCombobox
+                    id="liability-kind"
+                    scope="LIABILITY"
+                    kind={selectedLiabilityKind}
+                    kindOptionId={field.value}
+                    customKind="OTHER"
+                    builtInOptions={liabilityKinds}
+                    options={liabilityKindOptions.options}
+                    onChange={(selection) => {
+                      liabilityForm.setValue('kind', selection.kind, {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                      });
+                      field.onChange(selection.kindOptionId);
+                    }}
+                    selectedCustomName={editingLiability?.kindOption?.name}
+                    ariaLabel="Liability kind"
+                    placeholder="Search liability types"
+                    required
+                    disabled={busy}
+                    loading={liabilityKindOptions.loading}
+                    error={liabilityKindOptions.error}
+                    onRetry={liabilityKindOptions.reload}
+                    onCreate={liabilityKindOptions.createKind}
+                    onRename={renameLiabilityKind}
+                    onDelete={deleteLiabilityKind}
+                    allowManage
+                  />
+                )}
+              />
             </FormField>
             <FormField
               label="Outstanding balance"
               htmlFor="liability-balance"
-              hint="Do not repeat a debt already represented by a negative account balance."
+              hint={
+                editingLiability?.creditFacilityId
+                  ? 'Linked credit balance: use repayments or Correct outstanding on the Credit page to change it.'
+                  : 'Do not repeat a debt already represented by a negative account balance.'
+              }
               required
               error={liabilityForm.formState.errors.balance?.message}
             >
-              <input
-                id="liability-balance"
-                className="input"
-                inputMode="decimal"
-                placeholder="100000.00"
-                {...liabilityForm.register('balance', {
+              <Controller
+                control={liabilityForm.control}
+                name="balance"
+                rules={{
                   required: 'Outstanding balance is required.',
                   pattern: {
                     value: nonNegativeMoneyPattern,
                     message: 'Use a non-negative amount with at most two decimals.',
                   },
-                })}
+                }}
+                render={({ field }) => (
+                  <MoneyInput
+                    id="liability-balance"
+                    className="input"
+                    placeholder="100000.00"
+                    readOnly={Boolean(editingLiability?.creditFacilityId)}
+                    {...field}
+                  />
+                )}
               />
             </FormField>
           </div>
@@ -1027,12 +1342,10 @@ export default function PortfolioPage() {
               hint="Optional · also appears on the Monthly plan page"
               error={liabilityForm.formState.errors.monthlyPayment?.message}
             >
-              <input
-                id="liability-monthly-payment"
-                className="input"
-                inputMode="decimal"
-                placeholder="25000.00"
-                {...liabilityForm.register('monthlyPayment', {
+              <Controller
+                control={liabilityForm.control}
+                name="monthlyPayment"
+                rules={{
                   validate: (value) => {
                     if (!value) return true;
                     if (!nonNegativeMoneyPattern.test(value) || isZeroMoney(value)) {
@@ -1040,7 +1353,15 @@ export default function PortfolioPage() {
                     }
                     return true;
                   },
-                })}
+                }}
+                render={({ field }) => (
+                  <MoneyInput
+                    id="liability-monthly-payment"
+                    className="input"
+                    placeholder="25000.00"
+                    {...field}
+                  />
+                )}
               />
             </FormField>
             <FormField
@@ -1106,12 +1427,16 @@ export default function PortfolioPage() {
             <button
               type="button"
               className="button button-secondary"
-              disabled={busy}
+              disabled={busy || liabilityKindOptions.mutationBusy}
               onClick={closeLiabilityEditor}
             >
               Cancel
             </button>
-            <button type="submit" className="button button-primary" disabled={busy}>
+            <button
+              type="submit"
+              className="button button-primary"
+              disabled={busy || liabilityKindOptions.mutationBusy}
+            >
               {busy ? 'Saving…' : editingLiability ? 'Save changes' : 'Add liability'}
             </button>
           </div>
@@ -1130,6 +1455,88 @@ export default function PortfolioPage() {
         onRetryWallets={wallets.reload}
         onClose={closePayment}
         onSubmit={recordPayment}
+      />
+
+      <RecordHistoryModal
+        open={Boolean(paymentHistoryTarget && !reversingPayment)}
+        title={
+          paymentHistoryTarget
+            ? `Recorded payments · ${paymentHistoryTarget.name}`
+            : 'Recorded payments'
+        }
+        description="Choose a month, then the exact payment you want to reverse. Earlier payments are available even if nothing was paid this month."
+        filters={
+          <FormField
+            label="Payment month"
+            htmlFor="liability-history-month"
+            hint="EMI records use their planned month. Other payments use the month of their payment date."
+          >
+            <div className="cluster">
+              <input
+                id="liability-history-month"
+                type="month"
+                className="input"
+                min="0001-01"
+                max="9999-12"
+                value={paymentHistoryMonth}
+                disabled={paymentReversalBusy}
+                onChange={(event) => {
+                  const month = event.target.value;
+                  if (/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+                    setPaymentHistoryMonth(month);
+                  }
+                }}
+                style={{ width: 'auto', flex: '1 1 180px' }}
+              />
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={paymentReversalBusy || paymentHistoryMonth === currentPlanMonth}
+                onClick={() => setPaymentHistoryMonth(currentPlanMonth)}
+              >
+                Current month
+              </button>
+            </div>
+          </FormField>
+        }
+        currency={currency}
+        records={paymentHistory.data ?? []}
+        loading={paymentHistory.loading}
+        error={
+          paymentHistory.error
+            ? getApiErrorMessage(paymentHistory.error, 'Could not load recorded payments.')
+            : null
+        }
+        busy={paymentReversalBusy}
+        onRetry={() => void paymentHistory.reload()}
+        onClose={() => setPaymentHistoryTarget(null)}
+        onRequestReverse={(record) => {
+          if (paymentHistoryTarget) {
+            setReversingPayment({ liability: paymentHistoryTarget, record });
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(reversingPayment)}
+        title="Reverse liability payment?"
+        message={
+          reversingPayment ? (
+            <>
+              This removes the <Money amount={reversingPayment.record.amount} currency={currency} />
+              {' transaction recorded on '}
+              {readableDate(reversingPayment.record.occurredAt)}. It will be returned to{' '}
+              {reversingPayment.record.wallet.name} and added back to{' '}
+              {reversingPayment.liability.name}.
+            </>
+          ) : (
+            ''
+          )
+        }
+        confirmLabel="Reverse payment"
+        busy={paymentReversalBusy}
+        onCancel={() => setReversingPayment(null)}
+        onConfirm={reverseSelectedPayment}
       />
 
       <ConfirmDialog

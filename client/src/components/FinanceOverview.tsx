@@ -2,10 +2,12 @@ import { Link } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
   Compass,
   ListChecks,
   Scale,
+  WalletCards,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import budgetPulseArt from '../assets/images/budget-pulse.svg';
@@ -16,8 +18,15 @@ import ledgerEmptyArt from '../assets/images/ledger-empty.svg';
 import moneyToolsArt from '../assets/images/money-tools.svg';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { useResource } from '../hooks/useResource';
-import { engagementsApi, recommendationsApi } from '../services';
-import type { Budget, FinanceTransaction, Goal, MoneyAmount, Recommendation } from '../types';
+import { engagementsApi, monthlyPlansApi, recommendationsApi } from '../services';
+import type {
+  Budget,
+  FinanceTransaction,
+  Goal,
+  MoneyAmount,
+  MonthlyPlan,
+  Recommendation,
+} from '../types';
 import { AsyncBoundary } from './AsyncBoundary';
 import { Money } from './Money';
 import { ProgressBar } from './ProgressBar';
@@ -25,6 +34,7 @@ import { StatCard } from './StatCard';
 import { StatusBadge } from './StatusBadge';
 import { SummaryTiles } from './SummaryTiles';
 import { StaticArtwork } from './StaticArtwork';
+import styles from './FinanceOverview.module.css';
 
 type DashboardResources = ReturnType<typeof useDashboardData>;
 
@@ -133,6 +143,131 @@ function GoalRows({ rows, currency }: { rows: Goal[]; currency: string }) {
   );
 }
 
+function readableDueDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(
+    new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+}
+
+function monthlyPlanLink(plan: MonthlyPlan, month: string): string {
+  const params = new URLSearchParams({
+    month,
+    filter: plan.monthState.status === 'OVERDUE' ? 'overdue' : 'due',
+  });
+  if (plan.liabilityId) params.set('liability', plan.liabilityId);
+  return `/monthly-plan?${params.toString()}`;
+}
+
+function MonthlyPlanAttentionPanel({ currency }: { currency: string }) {
+  // Omitting `month` lets the server choose its canonical current Asia/Kolkata month. This avoids
+  // a browser in another time zone briefly showing the adjacent month's due items at midnight.
+  const resource = useResource(() => monthlyPlansApi.getMonthlyPlans(), []);
+  const month = resource.data?.month;
+  const allPlans = resource.data?.plans ?? [];
+  const actionable = allPlans
+    .filter((plan) => plan.monthState.status === 'DUE' || plan.monthState.status === 'OVERDUE')
+    .sort((left, right) => {
+      if (left.monthState.status !== right.monthState.status) {
+        return left.monthState.status === 'OVERDUE' ? -1 : 1;
+      }
+      return left.monthState.dueOn.localeCompare(right.monthState.dueOn);
+    });
+  const dueCount = actionable.filter((plan) => plan.monthState.status === 'DUE').length;
+  const mainFilter = dueCount > 0 ? 'due' : 'overdue';
+  const mainHref = month
+    ? `/monthly-plan?month=${encodeURIComponent(month)}&filter=${mainFilter}`
+    : `/monthly-plan?filter=${mainFilter}`;
+  const emptyHref = month
+    ? `/monthly-plan?month=${encodeURIComponent(month)}&filter=all`
+    : '/monthly-plan?filter=all';
+  const hasPlans = allPlans.length > 0;
+
+  return (
+    <section className={`card panel ${styles.monthlyPlanPanel}`}>
+      <div className="section-header">
+        <div>
+          <h2>Monthly items needing attention</h2>
+          <p>Due and overdue income or expenses for this month</p>
+        </div>
+        <Link
+          to={actionable.length > 0 ? mainHref : emptyHref}
+          className="button button-ghost button-small"
+        >
+          {actionable.length > 0
+            ? dueCount > 0
+              ? 'View due items'
+              : 'View overdue items'
+            : 'Open monthly plan'}
+        </Link>
+      </div>
+      <AsyncBoundary
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        isEmpty={actionable.length === 0}
+        emptyTitle={hasPlans ? 'Nothing needs attention right now' : 'No monthly items yet'}
+        emptyMessage={
+          hasPlans
+            ? 'This month has no due or overdue items. Upcoming and recorded items remain in your monthly plan.'
+            : 'Add salary, bills, subscriptions, or EMIs to see timely reminders here.'
+        }
+        emptyMedia={false}
+        emptyAction={
+          <Link className="button button-primary button-small" to={emptyHref}>
+            {hasPlans ? 'Review monthly plan' : 'Create a monthly item'}
+          </Link>
+        }
+        minHeight={126}
+      >
+        <div className={styles.monthlyPlanList}>
+          {actionable.slice(0, 4).map((plan) => {
+            const DirectionIcon = plan.type === 'INCOME' ? ArrowDownRight : ArrowUpRight;
+            return (
+              <Link
+                key={plan.id}
+                to={monthlyPlanLink(plan, month ?? plan.monthState.month)}
+                className={styles.monthlyPlanRow}
+              >
+                <span className="row-icon" aria-hidden="true">
+                  <DirectionIcon size={17} />
+                </span>
+                <span className={styles.monthlyPlanCopy}>
+                  <strong>{plan.title}</strong>
+                  <small>
+                    {plan.kind.toLowerCase().replaceAll('_', ' ')} - due{' '}
+                    {readableDueDate(plan.monthState.dueOn)}
+                  </small>
+                </span>
+                <span className={styles.monthlyPlanAmount}>
+                  <Money
+                    amount={plan.monthState.remainingAmount}
+                    currency={currency}
+                    className={plan.type === 'INCOME' ? 'money-positive' : 'money-negative'}
+                  />
+                  <StatusBadge
+                    status={plan.monthState.status}
+                    label={plan.monthState.status === 'OVERDUE' ? 'Overdue' : 'Due'}
+                    tone={plan.monthState.status === 'OVERDUE' ? 'danger' : 'warning'}
+                  />
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+        {actionable.length > 4 && (
+          <p className={styles.monthlyPlanMore}>
+            <CalendarClock size={14} aria-hidden="true" /> {actionable.length - 4} more item
+            {actionable.length - 4 === 1 ? '' : 's'} need attention
+          </p>
+        )}
+      </AsyncBoundary>
+    </section>
+  );
+}
+
 function ActionRows({ rows }: { rows: Recommendation[] }) {
   return (
     <div className="list">
@@ -169,7 +304,7 @@ export function IncomeVsExpensePanel({
   };
 
   return (
-    <section className="dashboard-span-8" aria-label="Income versus expense this month">
+    <section className={styles.overviewCashFlow} aria-label="Income and expenses this month">
       <SummaryTiles
         data={summary.data}
         currency={currency}
@@ -179,6 +314,7 @@ export function IncomeVsExpensePanel({
         dateFrom={range.dateFrom}
         dateTo={range.dateTo}
         scopeLabel="this month"
+        includeNet={false}
         isEmpty={currentMonthTransactions.data?.total === 0}
         emptyTitle="No transactions this month yet"
         emptyMessage="Record your first transaction to see this month's income and spending."
@@ -193,12 +329,64 @@ export function IncomeVsExpensePanel({
   );
 }
 
+export function AccountBalanceTile({
+  resource,
+}: {
+  resource: DashboardResources['portfolioSummary'];
+}) {
+  const summary = resource.data;
+  const isNegative = summary?.walletBalance.trim().startsWith('-') ?? false;
+
+  return (
+    <div className={styles.overviewBalanceTile}>
+      <AsyncBoundary
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        isEmpty={!summary}
+        emptyTitle="Account total unavailable"
+        emptyMessage="Open Accounts to review the money available in your accounts."
+        emptyMedia={false}
+        emptyAction={
+          <Link className="button button-primary button-small" to="/accounts">
+            View accounts
+          </Link>
+        }
+        minHeight={130}
+      >
+        <StatCard
+          label="Money in accounts"
+          value={<Money amount={summary?.walletBalance} currency={summary?.currency} />}
+          supportingText={
+            summary && (
+              <span className="portfolio-tile-support">
+                <span>Current total in your {summary.currency} accounts</span>
+                {summary.excludedWalletCount > 0 && (
+                  <span>
+                    {summary.excludedWalletCount} other-currency account
+                    {summary.excludedWalletCount === 1 ? '' : 's'} excluded
+                  </span>
+                )}
+                <Link className="portfolio-tile-link" to="/accounts">
+                  View accounts
+                </Link>
+              </span>
+            )
+          }
+          icon={<WalletCards size={20} />}
+          tone={isNegative ? 'negative' : 'brand'}
+        />
+      </AsyncBoundary>
+    </div>
+  );
+}
+
 export function NetWorthTile({ resource }: { resource: DashboardResources['portfolioSummary'] }) {
   const summary = resource.data;
   const isNegative = summary?.netWorth.trim().startsWith('-') ?? false;
 
   return (
-    <div className="dashboard-span-4">
+    <div className={styles.overviewBalanceTile}>
       <AsyncBoundary
         loading={resource.loading}
         error={resource.error}
@@ -221,9 +409,6 @@ export function NetWorthTile({ resource }: { resource: DashboardResources['portf
             summary && (
               <span className="portfolio-tile-support">
                 <span className="portfolio-tile-breakdown">
-                  <span>
-                    Accounts <Money amount={summary.walletBalance} currency={summary.currency} />
-                  </span>
                   <span>
                     Assets <Money amount={summary.assetValue} currency={summary.currency} />
                   </span>
@@ -472,10 +657,12 @@ export function FinanceOverview({ includeHero = true }: { includeHero?: boolean 
           range={dashboard.range}
           currency={currency}
         />
+        <AccountBalanceTile resource={dashboard.portfolioSummary} />
         <NetWorthTile resource={dashboard.portfolioSummary} />
       </div>
 
       <div className="dashboard-grid">
+        <MonthlyPlanAttentionPanel currency={currency} />
         <RecentTransactionsPanel resource={dashboard.recentTransactions} currency={currency} />
         <BudgetStatusPanel
           resource={dashboard.budgets}

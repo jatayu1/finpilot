@@ -12,7 +12,9 @@ import { Payment } from '../entities/Payment';
 import { Review } from '../entities/Review';
 import { Service } from '../entities/Service';
 import { User, UserRole, UserStatus } from '../entities/User';
+import { NotificationKind } from '../entities/Notification';
 import { simulatedPaymentService } from './payment.service';
+import { notify } from './notification.service';
 
 const engagementRepo = () => AppDataSource.getRepository(Engagement);
 
@@ -143,6 +145,14 @@ export async function createEngagement(
         amount: service.amount,
         type: service.pricingType,
       });
+      await notify(
+        engagement.advisorId,
+        NotificationKind.ENGAGEMENT,
+        'New engagement request',
+        `A client requested "${service.title}". Review the request to accept or decline it.`,
+        '/advisor/requests',
+        { manager, dedupKey: `engagement:${engagement.id}:${engagement.status}` },
+      );
       return engagement.id;
     });
     return getEngagement(engagementId, memberId);
@@ -239,6 +249,14 @@ export async function acceptEngagement(id: string, advisorId: string): Promise<P
     engagement.status = EngagementStatus.ACTIVE;
     engagement.startedAt = new Date();
     await manager.save(Engagement, engagement);
+    await notify(
+      engagement.memberId,
+      NotificationKind.ENGAGEMENT,
+      'Your advisor accepted your request',
+      'Your engagement is now active. Your advisor can view the financial information shared through it.',
+      '/engagements',
+      { manager, dedupKey: `engagement:${engagement.id}:${engagement.status}` },
+    );
   });
   return getEngagement(id, advisorId);
 }
@@ -263,6 +281,14 @@ export async function rejectEngagement(id: string, advisorId: string): Promise<P
     engagement.status = EngagementStatus.REJECTED;
     engagement.endedAt = new Date();
     await manager.save(Engagement, engagement);
+    await notify(
+      engagement.memberId,
+      NotificationKind.ENGAGEMENT,
+      'Your engagement request was declined',
+      'The advisor declined your request. Its simulated payment has been refunded.',
+      '/engagements',
+      { manager, dedupKey: `engagement:${engagement.id}:${engagement.status}` },
+    );
   });
   return getEngagement(id, advisorId);
 }
@@ -280,12 +306,23 @@ export async function endEngagement(id: string, userId: string): Promise<PublicE
     if (![EngagementStatus.REQUESTED, EngagementStatus.ACTIVE].includes(engagement.status)) {
       throw new ConflictError('This engagement has already ended.');
     }
-    if (engagement.status === EngagementStatus.REQUESTED) {
+    const wasRequested = engagement.status === EngagementStatus.REQUESTED;
+    if (wasRequested) {
       await refundForEngagement(manager, engagement.id);
     }
     engagement.status = EngagementStatus.ENDED;
     engagement.endedAt = new Date();
     await manager.save(Engagement, engagement);
+    await notify(
+      userId === engagement.memberId ? engagement.advisorId : engagement.memberId,
+      NotificationKind.ENGAGEMENT,
+      wasRequested ? 'Engagement request cancelled' : 'Engagement ended',
+      wasRequested
+        ? 'The other participant cancelled the engagement request. Its simulated payment has been refunded.'
+        : 'The other participant ended your engagement. Advisor access through this engagement has stopped.',
+      '/engagements',
+      { manager, dedupKey: `engagement:${engagement.id}:${engagement.status}` },
+    );
   });
   return getEngagement(id, userId);
 }

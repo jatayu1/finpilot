@@ -12,6 +12,17 @@ const transformed = await transformWithOxc(source, fileURLToPath(formatterUrl));
 const formatterModuleUrl = `data:text/javascript;base64,${Buffer.from(transformed.code).toString('base64')}`;
 const { formatMoneyAmount } = await import(formatterModuleUrl);
 
+const editableMoneyUrl = new URL('../src/utils/editableMoney.ts', import.meta.url);
+const editableMoneySource = await readFile(editableMoneyUrl, 'utf8');
+const editableMoneyTransformed = await transformWithOxc(
+  editableMoneySource,
+  fileURLToPath(editableMoneyUrl),
+);
+const editableMoneyModuleUrl = `data:text/javascript;base64,${Buffer.from(editableMoneyTransformed.code).toString('base64')}`;
+const { editableMoneyCaretOffset, formatEditableMoney, parseEditableMoney } = await import(
+  editableMoneyModuleUrl
+);
+
 const liabilityUtilityUrl = new URL('../src/utils/liabilityPayment.ts', import.meta.url);
 const liabilitySource = await readFile(liabilityUtilityUrl, 'utf8');
 const liabilityTransformed = await transformWithOxc(
@@ -38,6 +49,84 @@ assert.equal(
 );
 assert.equal(formatMoneyAmount('12.5', 'USD', 'en-US'), '$12.50');
 assert.equal(formatMoneyAmount('not-money', 'USD', 'en-US'), null);
+
+assert.equal(formatEditableMoney('1234567.89', 'INDIAN'), '12,34,567.89');
+assert.equal(formatEditableMoney('1234567.89', 'INTERNATIONAL'), '1,234,567.89');
+assert.equal(formatEditableMoney('-1234567.89', 'INDIAN'), '-12,34,567.89');
+assert.equal(
+  formatEditableMoney('123456789012345678901234567890.05', 'INTERNATIONAL'),
+  '123,456,789,012,345,678,901,234,567,890.05',
+  'editable grouping must not convert large exact values to Number',
+);
+assert.equal(parseEditableMoney('12,34,567.89'), '1234567.89');
+assert.equal(parseEditableMoney('1,234,567.89'), '1234567.89');
+assert.equal(parseEditableMoney('1 234 567.89'), '1234567.89');
+assert.equal(parseEditableMoney('-12,34,567.89', { allowNegative: true }), '-1234567.89');
+assert.equal(parseEditableMoney(''), '');
+assert.equal(parseEditableMoney('0.'), '0.');
+assert.equal(parseEditableMoney('-', { allowNegative: true }), '-');
+assert.equal(parseEditableMoney('12.345'), null, 'a third fractional digit must be rejected');
+assert.equal(parseEditableMoney('12,34x'), null, 'non-money characters must be rejected');
+assert.equal(
+  parseEditableMoney('1234567890123.00'),
+  null,
+  'the default editable limit must match numeric(14,2)',
+);
+
+function typeAtCaret(displayValue, caret, text) {
+  return `${displayValue.slice(0, caret)}${text}${displayValue.slice(caret)}`;
+}
+
+const leadingDecimalCanonical = parseEditableMoney('.');
+assert.equal(leadingDecimalCanonical, '0.');
+const leadingDecimalDisplay = formatEditableMoney(leadingDecimalCanonical, 'INDIAN');
+const leadingDecimalCaret = editableMoneyCaretOffset(
+  '.',
+  1,
+  leadingDecimalCanonical,
+  leadingDecimalDisplay,
+);
+assert.deepEqual(
+  { display: leadingDecimalDisplay, caret: leadingDecimalCaret },
+  { display: '0.', caret: 2 },
+  'typing a leading decimal must leave the caret after the normalized decimal point',
+);
+assert.equal(
+  parseEditableMoney(typeAtCaret(leadingDecimalDisplay, leadingDecimalCaret, '5')),
+  '0.5',
+  'the next digit after a leading decimal must become a fractional digit',
+);
+
+const negativeLeadingDecimalCanonical = parseEditableMoney('-.', { allowNegative: true });
+assert.equal(negativeLeadingDecimalCanonical, '-0.');
+const negativeLeadingDecimalDisplay = formatEditableMoney(
+  negativeLeadingDecimalCanonical,
+  'INTERNATIONAL',
+);
+const negativeLeadingDecimalCaret = editableMoneyCaretOffset(
+  '-.',
+  2,
+  negativeLeadingDecimalCanonical,
+  negativeLeadingDecimalDisplay,
+);
+assert.deepEqual(
+  { display: negativeLeadingDecimalDisplay, caret: negativeLeadingDecimalCaret },
+  { display: '-0.', caret: 3 },
+  'typing a negative leading decimal must leave the caret after the normalized decimal point',
+);
+assert.equal(
+  parseEditableMoney(typeAtCaret(negativeLeadingDecimalDisplay, negativeLeadingDecimalCaret, '5'), {
+    allowNegative: true,
+  }),
+  '-0.5',
+  'the next digit after a negative leading decimal must become a fractional digit',
+);
+
+assert.equal(
+  editableMoneyCaretOffset('1x,234', 2, '1234', '1,234'),
+  1,
+  'a rejected character must restore the caret at the attempted edit position',
+);
 
 const liability = (
   balance,

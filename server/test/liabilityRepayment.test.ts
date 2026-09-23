@@ -117,6 +117,13 @@ function paymentPath(liabilityId: string): string {
   return `/api/portfolio/liabilities/${liabilityId}/payments`;
 }
 
+function listPayments(fixture: Fixture, liabilityId: string, month = currentMonth) {
+  return request(app)
+    .get(paymentPath(liabilityId))
+    .query({ month })
+    .set('Authorization', `Bearer ${fixture.token}`);
+}
+
 async function persistedMoney(fixture: Fixture): Promise<{ wallet: string; liability: string }> {
   const [wallet, liability] = await Promise.all([
     AppDataSource.getRepository(Wallet).findOneByOrFail({ id: fixture.wallet.id }),
@@ -317,6 +324,82 @@ describe('liability repayment ledger integration', () => {
       paidThisMonthAmount: '0.00',
     });
     expect(await persistedMoney(fixture)).toEqual({ wallet: '5000.00', liability: '3000.00' });
+  });
+
+  it('lists exact owner-scoped liability payments for current and historical months', async () => {
+    const fixture = await createFixture('payment-history');
+    const foreign = await createFixture('payment-history-foreign');
+    const historical = await request(app)
+      .post(paymentPath(fixture.liability.id))
+      .set('Authorization', `Bearer ${fixture.token}`)
+      .send({
+        mode: 'CUSTOM',
+        amount: '100.00',
+        walletId: fixture.wallet.id,
+        occurredAt: previousMonthDate,
+      });
+    const currentCustom = await request(app)
+      .post(paymentPath(fixture.liability.id))
+      .set('Authorization', `Bearer ${fixture.token}`)
+      .send({
+        mode: 'CUSTOM',
+        amount: '200.00',
+        walletId: fixture.wallet.id,
+        occurredAt: today,
+      });
+    const currentMonthly = await request(app)
+      .post(paymentPath(fixture.liability.id))
+      .set('Authorization', `Bearer ${fixture.token}`)
+      .send({ mode: 'MONTHLY', walletId: fixture.wallet.id, occurredAt: today });
+    expect(historical.status).toBe(201);
+    expect(currentCustom.status).toBe(201);
+    expect(currentMonthly.status).toBe(201);
+
+    await AppDataSource.getRepository(Transaction).update(
+      { id: currentCustom.body.data.transaction.id },
+      { createdAt: new Date('2020-01-01T00:00:00.000Z') },
+    );
+    const currentRecords = await listPayments(fixture, fixture.liability.id);
+    expect(currentRecords.status).toBe(200);
+    expect(currentRecords.body.data.map(({ id }: { id: string }) => id)).toEqual([
+      currentMonthly.body.data.transaction.id,
+      currentCustom.body.data.transaction.id,
+    ]);
+    expect(currentRecords.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: currentCustom.body.data.transaction.id,
+          amount: '200.00',
+          occurredAt: today,
+          wallet: { id: fixture.wallet.id, name: fixture.wallet.name },
+          monthlyPlanId: null,
+          liabilityId: fixture.liability.id,
+          scheduleMonth: null,
+        }),
+        expect.objectContaining({
+          id: currentMonthly.body.data.transaction.id,
+          amount: '800.00',
+          monthlyPlanId: expect.any(String),
+          liabilityId: fixture.liability.id,
+          scheduleMonth: currentMonth,
+        }),
+      ]),
+    );
+    expect(currentRecords.body.data[0]).toHaveProperty('createdAt');
+    expect(currentRecords.body.data[0]).not.toHaveProperty('note');
+
+    const historicalRecords = await listPayments(fixture, fixture.liability.id, previousMonth);
+    expect(historicalRecords.status).toBe(200);
+    expect(historicalRecords.body.data).toEqual([
+      expect.objectContaining({
+        id: historical.body.data.transaction.id,
+        occurredAt: previousMonthDate,
+        scheduleMonth: null,
+      }),
+    ]);
+
+    expect((await listPayments(foreign, fixture.liability.id)).status).toBe(404);
+    expect((await listPayments(fixture, fixture.liability.id, '2026-13')).status).toBe(400);
   });
 
   it('honors the linked EMI plan pause and month range on the legacy MONTHLY endpoint', async () => {

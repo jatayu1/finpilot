@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { AppDataSource } from '../config/data-source';
-import { User, UserRole, UserStatus } from '../entities/User';
+import { NumberGrouping, ThemePreference, User, UserRole, UserStatus } from '../entities/User';
 import { AdvisorProfile } from '../entities/AdvisorProfile';
 import { env } from '../config/env';
 import { ConflictError, UnauthenticatedError } from '../common/AppError';
@@ -30,6 +30,8 @@ export interface PublicUser {
   role: UserRole;
   status: UserStatus;
   baseCurrency: string;
+  numberGrouping: NumberGrouping;
+  themePreference: ThemePreference;
   avatarUrl: string | null;
 }
 
@@ -42,6 +44,8 @@ function toPublicUser(user: User): PublicUser {
     role: user.role,
     status: user.status,
     baseCurrency: user.baseCurrency,
+    numberGrouping: user.numberGrouping,
+    themePreference: user.themePreference,
     avatarUrl: user.avatarUrl,
   };
 }

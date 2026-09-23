@@ -1,0 +1,378 @@
+.monthControls {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.monthControls > button:first-child,
+.monthControls > button:nth-child(3) {
+  width: 34px;
+  padding-inline: 0;
+}
+
+.planControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.filterGroup {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.filterLabel {
+  margin-right: 3px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+
+.filterButton {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 720;
+  cursor: pointer;
+}
+
+.filterButton:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filterButton:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  outline-offset: 2px;
+}
+
+.filterButton[aria-pressed='true'] {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  background: var(--primary-soft);
+}
+
+.filterButton > span {
+  min-width: 20px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--surface);
+  font-size: 10px;
+  text-align: center;
+}
+
+.filterEmpty {
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 22px;
+  padding: 24px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  background: var(--surface);
+  text-align: center;
+}
+
+.filterEmpty strong {
+  color: var(--text);
+}
+
+.filterEmpty span {
+  font-size: 13px;
+}
+
+.archiveSection {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.previewSection {
+  padding-top: 22px;
+  border-top: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+}
+
+.previewSection > :global(.section-header) {
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--primary-soft) 26%, var(--surface));
+}
+
+.previewCard {
+  border-top-color: var(--primary);
+  box-shadow: none;
+}
+
+.archivedCard {
+  opacity: 0.84;
+  border-top-color: var(--success);
+}
+
+.archiveCopy {
+  margin: 12px 18px 0;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--success) 22%, var(--border));
+  border-radius: 9px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--success-soft) 36%, var(--surface));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.finalInstallmentCopy {
+  margin: 12px 18px 0;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  border-radius: 9px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--primary-soft) 48%, var(--surface));
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.archiveManageLabel {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.batchSummary {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.65fr) minmax(160px, 0.9fr) minmax(220px, 1.4fr);
+  align-items: end;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.batchSummary > div:first-child > span,
+.batchSummary > div:nth-child(2) > span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 720;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.batchSummary > div:first-child > strong,
+.batchSummary > div:nth-child(2) > strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 18px;
+}
+
+.batchSummary .batchAmounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 14px;
+}
+
+.batchListHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.batchListHeader label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.batchListHeader input,
+.batchCheckbox input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+
+.batchList {
+  display: grid;
+  gap: 10px;
+}
+
+.batchRow {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(210px, 0.9fr);
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  transition:
+    border-color 0.15s,
+    opacity 0.15s,
+    background 0.15s;
+}
+
+.batchRow[data-selected] {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  background: color-mix(in srgb, var(--primary-soft) 34%, var(--surface));
+}
+
+.batchRow:not([data-selected]) {
+  opacity: 0.68;
+}
+
+.batchCheckbox {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.batchPlan {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.batchPlanTitle {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.batchPlanTitle > strong {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.batchPlan > span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.batchPlan > strong {
+  width: fit-content;
+  font-size: 14px;
+}
+
+.batchAccount {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.batchAccount select {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .previewSection {
+    padding-top: 16px;
+  }
+
+  .planControls {
+    align-items: stretch;
+  }
+
+  .planControls > button {
+    width: 100%;
+  }
+
+  .batchSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .batchSummary > div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .batchRow {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .batchAccount {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 520px) {
+  .monthControls {
+    width: 100%;
+  }
+
+  .monthControls > input {
+    flex: 1 1 150px;
+    min-width: 0 !important;
+  }
+
+  .monthControls > button:last-child {
+    flex: 1 1 100%;
+  }
+
+  .filterLabel {
+    flex-basis: 100%;
+  }
+
+  .filterButton {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .batchSummary {
+    grid-template-columns: 1fr;
+  }
+
+  .batchSummary > div:last-child {
+    grid-column: auto;
+  }
+
+  .batchListHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .batchRow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}

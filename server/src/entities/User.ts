@@ -24,6 +24,17 @@ export enum UserStatus {
   SUSPENDED = 'SUSPENDED',
 }
 
+export enum NumberGrouping {
+  INDIAN = 'INDIAN',
+  INTERNATIONAL = 'INTERNATIONAL',
+}
+
+export enum ThemePreference {
+  SYSTEM = 'SYSTEM',
+  LIGHT = 'LIGHT',
+  DARK = 'DARK',
+}
+
 @Entity('users')
 export class User {
   @PrimaryGeneratedColumn('uuid')
@@ -50,6 +61,12 @@ export class User {
   // ISO-4217 currency code (e.g. INR, USD) — always 3 characters.
   @Column({ type: 'char', length: 3, default: 'INR' })
   baseCurrency!: string;
+
+  @Column({ type: 'enum', enum: NumberGrouping, default: NumberGrouping.INDIAN })
+  numberGrouping!: NumberGrouping;
+
+  @Column({ type: 'enum', enum: ThemePreference, default: ThemePreference.SYSTEM })
+  themePreference!: ThemePreference;
 
   // Optional profile picture; null until the user sets one.
   @Column({ type: 'varchar', nullable: true })

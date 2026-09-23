@@ -1,5 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -12,6 +15,7 @@ import {
   Min,
   Validate,
   ValidateIf,
+  ValidateNested,
   ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -147,6 +151,12 @@ export class CreateMonthlyPlanDto {
   @IsEnum(LiabilityKind, { message: 'liabilityKind must be LOAN, CREDIT_CARD or OTHER.' })
   liabilityKind?: LiabilityKind;
 
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, {
+    message: 'liabilityKindOptionId must be a valid portfolio kind id.',
+  })
+  liabilityKindOptionId?: string | null;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'remainingInstallments must be an integer.' })
@@ -240,6 +250,41 @@ export class MonthlyPlanRecordDto {
   @IsString()
   @MaxLength(1000, { message: 'note is too long (max 1000 characters).' })
   note?: string | null;
+}
+
+export class MonthlyPlanBatchRecordItemDto {
+  @IsUUID(undefined, { message: 'planId must be a valid plan id.' })
+  planId!: string;
+
+  @IsUUID(undefined, { message: 'walletId must be a valid wallet id.' })
+  walletId!: string;
+
+  // Optimistic review token: the server recomputes this value under row locks immediately before
+  // recording. A changed plan/payment is rejected instead of silently posting a different amount.
+  @Transform(moneyString)
+  @IsMoney({
+    message: 'expectedRemainingAmount must be a number with at most 2 decimal places.',
+  })
+  @Validate(PositiveMonthlyPlanMoneyConstraint)
+  expectedRemainingAmount!: string;
+}
+
+export class MonthlyPlanBatchRecordDto {
+  @Transform(trim)
+  @Validate(MonthlyPlanMonthConstraint)
+  scheduleMonth!: string;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'occurredAt is required.' })
+  occurredAt!: string;
+
+  @IsArray({ message: 'items must be an array.' })
+  @ArrayMinSize(1, { message: 'Select at least one due monthly item.' })
+  @ArrayMaxSize(50, { message: 'A batch can contain at most 50 monthly items.' })
+  @ValidateNested({ each: true })
+  @Type(() => MonthlyPlanBatchRecordItemDto)
+  items!: MonthlyPlanBatchRecordItemDto[];
 }
 
 export class MonthlyPlanRecordParamsDto {

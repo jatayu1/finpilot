@@ -1,4 +1,5 @@
 import { AppDataSource } from '../config/data-source';
+import { MonthlyPlan } from '../entities/MonthlyPlan';
 import { Wallet, WalletType } from '../entities/Wallet';
 import { Transaction, TransactionType } from '../entities/Transaction';
 import { CreateWalletDto, UpdateWalletDto } from '../dto/wallet.dto';
@@ -137,26 +138,45 @@ export async function update(
 
 // DELETE /wallets/:id — delete a wallet, but only when it has no transaction history.
 export async function remove(ownerId: string, id: string): Promise<void> {
-  const wallet = await loadOwned(ownerId, id);
+  await AppDataSource.transaction(async (manager) => {
+    // Recording locks MonthlyPlan before Wallet. Take the same order here before the SET NULL
+    // referential action touches a default-wallet plan, otherwise concurrent record/delete can form
+    // the inverse Wallet -> MonthlyPlan cycle. UUID ordering also matches reviewed batch recording.
+    await manager
+      .getRepository(MonthlyPlan)
+      .createQueryBuilder('plan')
+      .select('plan.id')
+      .where('plan.userId = :ownerId', { ownerId })
+      .andWhere('plan.defaultWalletId = :walletId', { walletId: id })
+      .orderBy('plan.id', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
 
-  // rule #10 / BR-4: a wallet with any transaction history CANNOT be deleted → 409. Count rows that
-  // reference it as EITHER the source (walletId) OR a transfer destination (toWalletId) — an array of
-  // where-objects is OR'd. The onDelete RESTRICT on both FKs is the DB backstop; this pre-check just
-  // turns that into a clean, friendly 409 instead of a raw constraint error.
-  const inUse = await transactionRepo().count({ where: [{ walletId: id }, { toWalletId: id }] });
-  if (inUse > 0) {
-    throw new ConflictError('This wallet still has transactions and cannot be deleted.');
-  }
+    const wallet = await manager.findOne(Wallet, {
+      where: { id, userId: ownerId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!wallet) throw new NotFoundError('Wallet not found.');
 
-  try {
-    await walletRepo().remove(wallet);
-  } catch (error) {
-    // Close the race between the friendly count and a concurrent transaction insert.
-    if (postgresCode(error) === '23503') {
+    // rule #10 / BR-4: a wallet with any transaction history CANNOT be deleted → 409. Count inside
+    // the locked transaction so a concurrent ledger insert either commits first and is observed, or
+    // waits for this deletion and is rejected by the FK after the wallet has gone.
+    const inUse = await manager.getRepository(Transaction).count({
+      where: [{ walletId: id }, { toWalletId: id }],
+    });
+    if (inUse > 0) {
       throw new ConflictError('This wallet still has transactions and cannot be deleted.');
     }
-    throw error;
-  }
+
+    try {
+      await manager.remove(Wallet, wallet);
+    } catch (error) {
+      if (postgresCode(error) === '23503') {
+        throw new ConflictError('This wallet still has transactions and cannot be deleted.');
+      }
+      throw error;
+    }
+  });
 }
 
 // POST /wallets/:id/adjust — reconcile a wallet to a real-world `targetBalance` by posting a signed

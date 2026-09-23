@@ -1,16 +1,17 @@
 import { isUUID } from 'class-validator';
-import { IsNull } from 'typeorm';
+import { EntityManager, IsNull } from 'typeorm';
 import { AppDataSource } from '../config/data-source';
 import { Budget } from '../entities/Budget';
 import { Category, CategoryKind } from '../entities/Category';
 import { Transaction, TransactionType } from '../entities/Transaction';
+import { NotificationKind } from '../entities/Notification';
 import { CreateBudgetDto, UpdateBudgetDto } from '../dto/budget.dto';
 import { ConflictError, NotFoundError, ValidationError } from '../common/AppError';
-import { add, isPositive, subtract, toStored } from '../utils/money';
+import { subtractAggregate, toAggregate, toStored } from '../utils/money';
+import { notify } from './notification.service';
 
 const budgetRepo = () => AppDataSource.getRepository(Budget);
 const categoryRepo = () => AppDataSource.getRepository(Category);
-const transactionRepo = () => AppDataSource.getRepository(Transaction);
 
 export type BudgetStatus = 'OK' | 'NEAR' | 'OVER';
 
@@ -51,7 +52,7 @@ function toMinorUnits(value: string): bigint {
 }
 
 function statusFor(spent: string, limit: string): BudgetStatus {
-  if (isPositive(subtract(spent, limit))) return 'OVER';
+  if (toMinorUnits(spent) > toMinorUnits(limit)) return 'OVER';
   return toMinorUnits(spent) * 5n >= toMinorUnits(limit) * 4n ? 'NEAR' : 'OK';
 }
 
@@ -94,10 +95,15 @@ function isUniqueViolation(error: unknown): boolean {
   return candidate.code === '23505' || candidate.driverError?.code === '23505';
 }
 
-async function computeSpent(ownerId: string, budget: Budget): Promise<string> {
-  const query = transactionRepo()
+async function computeSpent(
+  ownerId: string,
+  budget: Budget,
+  manager: EntityManager = AppDataSource.manager,
+): Promise<string> {
+  const query = manager
+    .getRepository(Transaction)
     .createQueryBuilder('transaction')
-    .select('transaction.amount', 'amount')
+    .select('COALESCE(SUM(transaction.amount), 0)', 'spent')
     .where('transaction.userId = :ownerId', { ownerId })
     .andWhere('transaction.type = :type', { type: TransactionType.EXPENSE })
     .andWhere('transaction.occurredAt >= :month', { month: budget.month })
@@ -107,13 +113,68 @@ async function computeSpent(ownerId: string, budget: Budget): Promise<string> {
     query.andWhere('transaction.categoryId = :categoryId', { categoryId: budget.categoryId });
   }
 
-  const rows = await query.getRawMany<{ amount: string }>();
-  return rows.reduce((total, row) => add(total, row.amount), '0.00');
+  const row = await query.getRawOne<{ spent: string }>();
+  return toAggregate(row?.spent ?? '0');
+}
+
+/**
+ * Called only by successful expense/budget writes, never by a GET. Use the caller's database
+ * transaction so an alert cannot survive a failed payment. Lock budgets in UUID order before
+ * reading totals: concurrent expenses from different wallets must not both miss a crossing.
+ * One historical warning per budget/month is enough; further spending, reads, or a repayment
+ * undo do not spam the inbox or erase the warning about what happened earlier.
+ */
+async function lockBudgetNotifications(
+  ownerId: string,
+  occurredAt: string,
+  manager: EntityManager,
+): Promise<void> {
+  // Row locks cannot protect a budget that is being created but is not yet visible. All budget
+  // writes/checks share this owner/month transaction-scoped lock, including creation before its
+  // INSERT. A waiting expense checks again after commit and sees both the budget and spending.
+  // It is acquired after wallet locks (if any) and before budget row locks everywhere.
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `finpilot:budget-notifications:${ownerId}:${occurredAt.slice(0, 7)}`,
+  ]);
+}
+
+export async function notifyOverBudget(
+  ownerId: string,
+  occurredAt: string,
+  manager: EntityManager,
+  budgetId?: string,
+): Promise<void> {
+  await lockBudgetNotifications(ownerId, occurredAt, manager);
+  const query = manager
+    .getRepository(Budget)
+    .createQueryBuilder('budget')
+    .where('budget.userId = :ownerId', { ownerId })
+    .andWhere('budget.month = :month', { month: `${occurredAt.slice(0, 7)}-01` })
+    .orderBy('budget.id', 'ASC')
+    .setLock('pessimistic_write');
+  if (budgetId) query.andWhere('budget.id = :budgetId', { budgetId });
+  const budgets = await query.getMany();
+  for (const budget of budgets) {
+    const spent = await computeSpent(ownerId, budget, manager);
+    if (statusFor(spent, budget.amountLimit) !== 'OVER') continue;
+    const category = budget.categoryId
+      ? await manager.findOneBy(Category, { id: budget.categoryId })
+      : null;
+    const label = category ? `your ${category.name} budget` : 'your overall budget';
+    await notify(
+      ownerId,
+      NotificationKind.BUDGET,
+      'Budget limit exceeded',
+      `Spending exceeded ${label} for ${budget.month.slice(0, 7)}. Open Budgets for the latest totals.`,
+      '/budgets',
+      { manager, dedupKey: `budget:${budget.id}:${budget.month}:over` },
+    );
+  }
 }
 
 async function toPublicBudget(ownerId: string, budget: Budget): Promise<PublicBudget> {
   const spent = await computeSpent(ownerId, budget);
-  const remaining = subtract(budget.amountLimit, spent);
+  const remaining = subtractAggregate(budget.amountLimit, spent);
   const category = budget.categoryId
     ? (budget.category ?? (await categoryRepo().findOne({ where: { id: budget.categoryId } })))
     : null;
@@ -165,7 +226,11 @@ export async function create(ownerId: string, dto: CreateBudgetDto): Promise<Pub
   });
 
   try {
-    await budgetRepo().save(budget);
+    await AppDataSource.transaction(async (manager) => {
+      await lockBudgetNotifications(ownerId, budget.month, manager);
+      await manager.save(Budget, budget);
+      await notifyOverBudget(ownerId, budget.month, manager, budget.id);
+    });
   } catch (error) {
     // The DB indexes close the race between the friendly pre-check and INSERT.
     if (isUniqueViolation(error)) {
@@ -182,10 +247,21 @@ export async function update(
   id: string,
   dto: UpdateBudgetDto,
 ): Promise<PublicBudget> {
-  const budget = await loadOwned(ownerId, id);
-  if (dto.amountLimit !== undefined) budget.amountLimit = toStored(dto.amountLimit);
-  await budgetRepo().save(budget);
-  return toPublicBudget(ownerId, budget);
+  const preview = await loadOwned(ownerId, id);
+  await AppDataSource.transaction(async (manager) => {
+    // A budget's month is immutable. Read it before acquiring its row lock so this order stays
+    // consistent with expense creation and other budget edits.
+    await lockBudgetNotifications(ownerId, preview.month, manager);
+    const budget = await manager.findOne(Budget, {
+      where: { id, userId: ownerId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!budget) throw new NotFoundError('Budget not found.');
+    if (dto.amountLimit !== undefined) budget.amountLimit = toStored(dto.amountLimit);
+    await manager.save(Budget, budget);
+    await notifyOverBudget(ownerId, budget.month, manager, budget.id);
+  });
+  return getForOwner(ownerId, id);
 }
 
 export async function remove(ownerId: string, id: string): Promise<void> {

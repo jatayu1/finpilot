@@ -10,6 +10,7 @@ import {
 import { Budget } from '../entities/Budget';
 import { Category, CategoryKind } from '../entities/Category';
 import { Engagement, EngagementStatus } from '../entities/Engagement';
+import { MonthlyPlan } from '../entities/MonthlyPlan';
 import { Payment, PaymentStatus } from '../entities/Payment';
 import { Report, ReportStatus } from '../entities/Report';
 import { Review } from '../entities/Review';
@@ -247,11 +248,12 @@ export async function updateSystemCategory(
   await assertSystemCategoryNameFree(name, kind, category.id);
 
   if (kind !== category.kind) {
-    const [transactionUse, budgetUse] = await Promise.all([
+    const [transactionUse, budgetUse, monthlyPlanUse] = await Promise.all([
       AppDataSource.getRepository(Transaction).count({ where: { categoryId: id } }),
       AppDataSource.getRepository(Budget).count({ where: { categoryId: id } }),
+      AppDataSource.getRepository(MonthlyPlan).count({ where: { categoryId: id } }),
     ]);
-    if (transactionUse > 0 || budgetUse > 0) {
+    if (transactionUse > 0 || budgetUse > 0 || monthlyPlanUse > 0) {
       throw new ConflictError('The kind of an in-use system category cannot be changed.');
     }
   }
@@ -270,22 +272,44 @@ export async function updateSystemCategory(
 }
 
 export async function removeSystemCategory(id: string): Promise<void> {
-  const category = await loadSystemCategory(id);
-  const [transactionUse, budgetUse] = await Promise.all([
-    AppDataSource.getRepository(Transaction).count({ where: { categoryId: id } }),
-    AppDataSource.getRepository(Budget).count({ where: { categoryId: id } }),
-  ]);
-  if (transactionUse > 0 || budgetUse > 0) {
-    throw new ConflictError('This system category is in use and cannot be deleted.');
-  }
-  try {
-    await AppDataSource.getRepository(Category).remove(category);
-  } catch (error) {
-    if (postgresCode(error) === '23503') {
+  // Keep the established not-found response before opening the locking transaction.
+  await loadSystemCategory(id);
+
+  await AppDataSource.transaction(async (manager) => {
+    // Monthly-plan recording locks Plan before Category. Match that order before the category
+    // deletion's SET NULL action touches plans belonging to any member who uses this shared row.
+    await manager
+      .getRepository(MonthlyPlan)
+      .createQueryBuilder('plan')
+      .select('plan.id')
+      .where('plan.categoryId = :categoryId', { categoryId: id })
+      .orderBy('plan.id', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
+
+    const category = await manager.findOne(Category, {
+      where: { id, userId: IsNull() },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!category) throw new NotFoundError('System category not found.');
+
+    const transactionUse = await manager
+      .getRepository(Transaction)
+      .count({ where: { categoryId: id } });
+    const budgetUse = await manager.getRepository(Budget).count({ where: { categoryId: id } });
+    if (transactionUse > 0 || budgetUse > 0) {
       throw new ConflictError('This system category is in use and cannot be deleted.');
     }
-    throw error;
-  }
+
+    try {
+      await manager.remove(Category, category);
+    } catch (error) {
+      if (postgresCode(error) === '23503') {
+        throw new ConflictError('This system category is in use and cannot be deleted.');
+      }
+      throw error;
+    }
+  });
 }
 
 function aggregateMoney(value: string | null | undefined): string {

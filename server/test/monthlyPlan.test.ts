@@ -2,14 +2,19 @@ import 'reflect-metadata';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
+import type { QueryRunner } from 'typeorm';
 import app from '../src/app';
 import { AppDataSource } from '../src/config/data-source';
 import { env } from '../src/config/env';
 import { Category, CategoryKind } from '../src/entities/Category';
 import { Liability, LiabilityKind } from '../src/entities/Liability';
+import { MonthlyPlan } from '../src/entities/MonthlyPlan';
 import { Transaction, TransactionType } from '../src/entities/Transaction';
 import { User, UserRole, UserStatus } from '../src/entities/User';
 import { Wallet, WalletType } from '../src/entities/Wallet';
+import * as adminService from '../src/services/admin.service';
+import * as categoryService from '../src/services/category.service';
+import * as walletService from '../src/services/wallet.service';
 
 const marker = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const password = 'Test1234';
@@ -28,6 +33,17 @@ const previousMonth = `${currentMonthNumber === 1 ? currentYear - 1 : currentYea
 const nextMonth = `${currentMonthNumber === 12 ? currentYear + 1 : currentYear}-${String(
   currentMonthNumber === 12 ? 1 : currentMonthNumber + 1,
 ).padStart(2, '0')}`;
+
+function shiftedMonth(source: string, offset: number): string {
+  const [year, monthNumber] = source.split('-').map(Number);
+  const ordinal = year * 12 + monthNumber - 1 + offset;
+  const shiftedYear = Math.floor(ordinal / 12);
+  const shiftedMonthNumber = (ordinal % 12) + 1;
+  return `${shiftedYear}-${String(shiftedMonthNumber).padStart(2, '0')}`;
+}
+
+const twoMonthsAhead = shiftedMonth(month, 2);
+const threeMonthsAhead = shiftedMonth(month, 3);
 const createdUserIds: string[] = [];
 let passwordHash = '';
 
@@ -165,9 +181,13 @@ async function postPlan(fixture: Fixture, body: Record<string, unknown>) {
 }
 
 async function listPlans(fixture: Fixture) {
+  return listPlansForMonth(fixture, month);
+}
+
+async function listPlansForMonth(fixture: Fixture, requestedMonth: string) {
   return request(app)
     .get('/api/monthly-plans')
-    .query({ month })
+    .query({ month: requestedMonth })
     .set('Authorization', `Bearer ${fixture.token}`);
 }
 
@@ -193,10 +213,51 @@ async function recordPlan(fixture: Fixture, planId: string, body: Record<string,
     .send(body);
 }
 
+async function recordBatch(fixture: Fixture, body: Record<string, unknown>) {
+  return request(app)
+    .post('/api/monthly-plans/records/batch')
+    .set('Authorization', `Bearer ${fixture.token}`)
+    .send(body);
+}
+
+async function listPlanRecords(fixture: Fixture, planId: string, recordMonth = month) {
+  return request(app)
+    .get(`/api/monthly-plans/${planId}/records`)
+    .query({ month: recordMonth })
+    .set('Authorization', `Bearer ${fixture.token}`);
+}
+
 async function reverseRecord(fixture: Fixture, planId: string, transactionId: string) {
   return request(app)
     .delete(`/api/monthly-plans/${planId}/records/${transactionId}`)
     .set('Authorization', `Bearer ${fixture.token}`);
+}
+
+/** Wait until another database session is blocked by a lock held by this exact runner. */
+async function waitUntilBlockedBy(blocker: QueryRunner): Promise<void> {
+  const [{ pid }] = (await blocker.query('SELECT pg_backend_pid()::int AS pid')) as Array<{
+    pid: number;
+  }>;
+  const deadline = Date.now() + 5_000;
+
+  while (Date.now() < deadline) {
+    // Observe from a separate autocommit session. PostgreSQL caches statistics snapshots inside
+    // a transaction, so polling pg_stat_activity through `blocker` could keep seeing its first
+    // pre-block snapshot forever on a cold connection.
+    const [{ blocked }] = (await AppDataSource.query(
+      `SELECT EXISTS (
+         SELECT 1
+         FROM pg_stat_activity AS activity
+         WHERE activity.pid <> $1
+           AND $1 = ANY(pg_blocking_pids(activity.pid))
+       ) AS blocked`,
+      [pid],
+    )) as Array<{ blocked: boolean }>;
+    if (blocked) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
+  throw new Error('Timed out waiting for deletion to reach the monthly-plan lock.');
 }
 
 beforeAll(async () => {
@@ -262,6 +323,7 @@ describe('monthly income, expense, and EMI plans', () => {
           recordedAmount: '0.00',
           remainingAmount: '1250.50',
           recordedThisMonth: false,
+          isFinalInstallment: false,
         },
       }),
     });
@@ -278,6 +340,7 @@ describe('monthly income, expense, and EMI plans', () => {
         summary: {
           expectedIncome: '1250.50',
           expectedExpense: '0.00',
+          remainingExpense: '0.00',
           expectedRemainder: '1250.50',
           activeCount: 1,
           dueCount: 1,
@@ -319,6 +382,46 @@ describe('monthly income, expense, and EMI plans', () => {
     const afterDelete = await listPlans(fixture);
     expect(afterDelete.status).toBe(200);
     expect(afterDelete.body.data.plans).toEqual([]);
+  });
+
+  it('moves an upcoming due date to a later edited start month', async () => {
+    const fixture = await createFixture('later-start-date');
+    const created = await postPlan(
+      fixture,
+      expenseBody(fixture, { title: 'Starts next month', amount: '100.00', dueDay: 1 }),
+    );
+    expect(created.status).toBe(201);
+
+    const updated = await request(app)
+      .patch(`/api/monthly-plans/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${fixture.token}`)
+      .send({ startMonth: nextMonth });
+
+    expect(updated.status).toBe(200);
+    expect(updated.body.data).toMatchObject({
+      startMonth: nextMonth,
+      monthState: {
+        month,
+        dueOn: `${nextMonth}-01`,
+        status: 'UPCOMING',
+        recordedAmount: '0.00',
+        remainingAmount: '100.00',
+        recordedThisMonth: false,
+      },
+    });
+
+    const listed = await listPlans(fixture);
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.summary).toMatchObject({
+      expectedExpense: '0.00',
+      remainingExpense: '0.00',
+      activeCount: 0,
+      dueCount: 0,
+    });
+    expect(
+      listed.body.data.plans.find((plan: { id: string }) => plan.id === created.body.data.id)
+        ?.monthState,
+    ).toMatchObject({ month, dueOn: `${nextMonth}-01`, status: 'UPCOMING' });
   });
 
   it('records and reverses salary income using the default account', async () => {
@@ -405,6 +508,417 @@ describe('monthly income, expense, and EMI plans', () => {
       .expect(404);
   });
 
+  it('lists exact owner-scoped records by schedule month with newest entries first', async () => {
+    const fixture = await createFixture('record-history');
+    const foreign = await createFixture('record-history-foreign');
+    const plan = await postPlan(
+      fixture,
+      salaryBody(fixture, { startMonth: previousMonth, amount: '1000.00' }),
+    );
+    const planId = plan.body.data.id as string;
+
+    const firstCurrent = await recordPlan(fixture, planId, {
+      mode: 'CUSTOM',
+      amount: '100.00',
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    const secondCurrent = await recordPlan(fixture, planId, {
+      mode: 'CUSTOM',
+      amount: '150.00',
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    const historical = await recordPlan(fixture, planId, {
+      mode: 'SCHEDULED',
+      scheduleMonth: previousMonth,
+      occurredAt: today,
+    });
+    expect(firstCurrent.status).toBe(201);
+    expect(secondCurrent.status).toBe(201);
+    expect(historical.status).toBe(201);
+
+    await AppDataSource.getRepository(Transaction).update(
+      { id: firstCurrent.body.data.transaction.id },
+      { createdAt: new Date('2020-01-01T00:00:00.000Z') },
+    );
+    const currentRecords = await listPlanRecords(fixture, planId);
+    expect(currentRecords.status).toBe(200);
+    expect(currentRecords.body.data).toHaveLength(2);
+    expect(currentRecords.body.data.map(({ id }: { id: string }) => id)).toEqual([
+      secondCurrent.body.data.transaction.id,
+      firstCurrent.body.data.transaction.id,
+    ]);
+    expect(currentRecords.body.data[0]).toEqual(
+      expect.objectContaining({
+        id: secondCurrent.body.data.transaction.id,
+        amount: '150.00',
+        occurredAt: today,
+        wallet: { id: fixture.wallet.id, name: fixture.wallet.name },
+        monthlyPlanId: planId,
+        liabilityId: null,
+        scheduleMonth: month,
+      }),
+    );
+    expect(currentRecords.body.data[0]).toHaveProperty('createdAt');
+    expect(currentRecords.body.data[0]).not.toHaveProperty('note');
+
+    const historicalRecords = await listPlanRecords(fixture, planId, previousMonth);
+    expect(historicalRecords.status).toBe(200);
+    expect(historicalRecords.body.data).toEqual([
+      expect.objectContaining({
+        id: historical.body.data.transaction.id,
+        occurredAt: today,
+        scheduleMonth: previousMonth,
+      }),
+    ]);
+
+    const foreignAttempt = await listPlanRecords(foreign, planId);
+    expect(foreignAttempt.status).toBe(404);
+    const invalidMonth = await listPlanRecords(fixture, planId, '2026-13');
+    expect(invalidMonth.status).toBe(400);
+  });
+
+  it('includes direct liability payments that contribute to an EMI plan month', async () => {
+    const fixture = await createFixture('emi-record-history');
+    const created = await postPlan(fixture, {
+      type: 'EXPENSE',
+      kind: 'EMI',
+      title: 'History EMI',
+      amount: '400.00',
+      dueDay: todayDay,
+      startMonth: month,
+      defaultWalletId: fixture.wallet.id,
+      categoryId: fixture.expenseCategory.id,
+      liabilityMode: 'CREATE',
+      liabilityName: 'History loan',
+      liabilityKind: 'LOAN',
+      remainingInstallments: 3,
+    });
+    const planId = created.body.data.id as string;
+    const liabilityId = created.body.data.liabilityId as string;
+
+    const direct = await request(app)
+      .post(`/api/portfolio/liabilities/${liabilityId}/payments`)
+      .set('Authorization', `Bearer ${fixture.token}`)
+      .send({
+        mode: 'CUSTOM',
+        amount: '100.00',
+        walletId: fixture.wallet.id,
+        occurredAt: today,
+      });
+    const native = await recordPlan(fixture, planId, {
+      mode: 'CUSTOM',
+      amount: '50.00',
+      walletId: fixture.wallet.id,
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    expect(direct.status).toBe(201);
+    expect(native.status).toBe(201);
+
+    const records = await listPlanRecords(fixture, planId);
+    expect(records.status).toBe(200);
+    expect(records.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: direct.body.data.transaction.id,
+          amount: '100.00',
+          monthlyPlanId: null,
+          liabilityId,
+          scheduleMonth: null,
+        }),
+        expect.objectContaining({
+          id: native.body.data.transaction.id,
+          amount: '50.00',
+          monthlyPlanId: planId,
+          liabilityId,
+          scheduleMonth: month,
+        }),
+      ]),
+    );
+  });
+
+  it('records a reviewed due-item batch atomically across income, wallet, and EMI liability', async () => {
+    const fixture = await createFixture('batch-record');
+    const salary = await postPlan(fixture, salaryBody(fixture, { amount: '1000.00' }));
+    const emi = await postPlan(fixture, {
+      type: 'EXPENSE',
+      kind: 'EMI',
+      title: 'Batch education EMI',
+      amount: '400.00',
+      dueDay: todayDay,
+      startMonth: month,
+      defaultWalletId: fixture.wallet.id,
+      categoryId: fixture.expenseCategory.id,
+      liabilityMode: 'CREATE',
+      liabilityName: 'Batch education loan',
+      liabilityKind: 'LOAN',
+      remainingInstallments: 3,
+    });
+    expect(salary.status).toBe(201);
+    expect(emi.status).toBe(201);
+
+    const response = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: salary.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '1000.00',
+        },
+        {
+          planId: emi.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '400.00',
+        },
+      ],
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.scheduleMonth).toBe(month);
+    expect(response.body.data.plans.map(({ id }: { id: string }) => id)).toEqual([
+      salary.body.data.id,
+      emi.body.data.id,
+    ]);
+    expect(response.body.data.plans[0]).toMatchObject({
+      defaultWallet: { id: fixture.wallet.id },
+      category: { id: fixture.incomeCategory.id },
+    });
+    expect(response.body.data.plans).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: salary.body.data.id,
+          monthState: expect.objectContaining({ status: 'RECORDED' }),
+        }),
+        expect.objectContaining({
+          id: emi.body.data.id,
+          monthState: expect.objectContaining({ status: 'RECORDED' }),
+        }),
+      ]),
+    );
+    expect(response.body.data.transactions).toEqual([
+      expect.objectContaining({
+        type: 'INCOME',
+        amount: '1000.00',
+        monthlyPlanId: salary.body.data.id,
+        scheduleMonth: month,
+        wallet: expect.objectContaining({ id: fixture.wallet.id }),
+        category: expect.objectContaining({ id: fixture.incomeCategory.id }),
+        monthlyPlan: expect.objectContaining({ id: salary.body.data.id }),
+      }),
+      expect.objectContaining({
+        type: 'EXPENSE',
+        amount: '400.00',
+        monthlyPlanId: emi.body.data.id,
+        liabilityId: emi.body.data.liabilityId,
+        scheduleMonth: month,
+        wallet: expect.objectContaining({ id: fixture.wallet.id }),
+        category: expect.objectContaining({ id: fixture.expenseCategory.id }),
+        liability: expect.objectContaining({ id: emi.body.data.liabilityId }),
+        monthlyPlan: expect.objectContaining({ id: emi.body.data.id }),
+      }),
+    ]);
+    expect(await walletBalance(fixture.wallet.id)).toBe('5600.00');
+    expect(await liabilityBalance(emi.body.data.liabilityId)).toBe('800.00');
+  });
+
+  it('rolls back an earlier ledger and liability mutation when a later reviewed amount is stale', async () => {
+    const fixture = await createFixture('batch-rollback');
+    const createEmi = (title: string) =>
+      postPlan(fixture, {
+        type: 'EXPENSE',
+        kind: 'EMI',
+        title,
+        amount: '100.00',
+        dueDay: todayDay,
+        startMonth: month,
+        defaultWalletId: fixture.wallet.id,
+        categoryId: fixture.expenseCategory.id,
+        liabilityMode: 'CREATE',
+        liabilityName: `${title} loan`,
+        liabilityKind: 'LOAN',
+        remainingInstallments: 5,
+      });
+    const created = await Promise.all([createEmi('Rollback EMI A'), createEmi('Rollback EMI B')]);
+    expect(created.every(({ status }) => status === 201)).toBe(true);
+
+    // The service locks/processes plan UUIDs in ascending order. Making the second locked row stale
+    // guarantees that the first row has already inserted a transaction and reduced its liability.
+    const [first, stale] = created
+      .map(({ body }) => body.data as { id: string; liabilityId: string })
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const response = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: stale.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '99.00',
+        },
+        {
+          planId: first.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '100.00',
+        },
+      ],
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toMatch(/changed after review/i);
+    expect(await walletBalance(fixture.wallet.id)).toBe('5000.00');
+    expect(await liabilityBalance(first.liabilityId)).toBe('500.00');
+    expect(await liabilityBalance(stale.liabilityId)).toBe('500.00');
+    expect((await listPlanRecords(fixture, first.id)).body.data).toHaveLength(0);
+    expect((await listPlanRecords(fixture, stale.id)).body.data).toHaveLength(0);
+    expect(
+      await AppDataSource.getRepository(Transaction).count({ where: { userId: fixture.user.id } }),
+    ).toBe(1);
+  });
+
+  it('rejects duplicate, foreign, or wrong-currency rows in a reviewed batch', async () => {
+    const fixture = await createFixture('batch-guards');
+    const foreign = await createFixture('batch-guards-foreign');
+    const plan = await postPlan(fixture, salaryBody(fixture));
+    const foreignPlan = await postPlan(foreign, salaryBody(foreign));
+    const duplicateBody = {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: plan.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '1000.00',
+        },
+        {
+          planId: plan.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '1000.00',
+        },
+      ],
+    };
+
+    const duplicate = await recordBatch(fixture, duplicateBody);
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.body.error.message).toMatch(/only once/i);
+
+    const missingReviewedAmount = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [{ planId: plan.body.data.id, walletId: fixture.wallet.id }],
+    });
+    expect(missingReviewedAmount.status).toBe(400);
+    expect(missingReviewedAmount.body.success).toBe(false);
+
+    const foreignAttempt = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: foreignPlan.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: '1000.00',
+        },
+      ],
+    });
+    expect(foreignAttempt.status).toBe(404);
+
+    const wrongCurrency = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: plan.body.data.id,
+          walletId: fixture.wrongCurrencyWallet.id,
+          expectedRemainingAmount: '1000.00',
+        },
+      ],
+    });
+    expect(wrongCurrency.status).toBe(400);
+    expect(wrongCurrency.body.error.message).toMatch(/currency/i);
+    expect(await walletBalance(fixture.wallet.id)).toBe('5000.00');
+    expect((await listPlanRecords(fixture, plan.body.data.id)).body.data).toHaveLength(0);
+  });
+
+  it('rejects a reviewed amount that changed after a partial record without adding another row', async () => {
+    const fixture = await createFixture('batch-stale-review');
+    const created = await postPlan(fixture, expenseBody(fixture));
+    const planId = created.body.data.id as string;
+    const reviewed = await listPlans(fixture);
+    const reviewedPlan = reviewed.body.data.plans.find(
+      (candidate: { id: string }) => candidate.id === planId,
+    );
+    expect(reviewedPlan.monthState.remainingAmount).toBe('250.00');
+
+    const partial = await recordPlan(fixture, planId, {
+      mode: 'CUSTOM',
+      amount: '50.00',
+      walletId: fixture.wallet.id,
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    expect(partial.status).toBe(201);
+
+    const stale = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: reviewedPlan.monthState.remainingAmount,
+        },
+      ],
+    });
+
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.message).toMatch(/changed after review/i);
+    expect(await walletBalance(fixture.wallet.id)).toBe('4950.00');
+    expect((await listPlanRecords(fixture, planId)).body.data).toHaveLength(1);
+  });
+
+  it('nets opposing effects before one same-wallet save near the numeric limit', async () => {
+    const maximum = '999999999999.99';
+    const openingBalance = '999999999999.98';
+    const fixture = await createFixture('batch-net-wallet', { openingBalance });
+    const salary = await postPlan(
+      fixture,
+      salaryBody(fixture, { title: 'Maximum income', amount: maximum }),
+    );
+    const expense = await postPlan(
+      fixture,
+      expenseBody(fixture, { title: 'Maximum expense', amount: maximum }),
+    );
+    expect(salary.status).toBe(201);
+    expect(expense.status).toBe(201);
+
+    const response = await recordBatch(fixture, {
+      scheduleMonth: month,
+      occurredAt: today,
+      items: [
+        {
+          planId: salary.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: maximum,
+        },
+        {
+          planId: expense.body.data.id,
+          walletId: fixture.wallet.id,
+          expectedRemainingAmount: maximum,
+        },
+      ],
+    });
+
+    expect(response.status).toBe(201);
+    expect(await walletBalance(fixture.wallet.id)).toBe(openingBalance);
+    expect(response.body.data.transactions).toEqual([
+      expect.objectContaining({ type: 'INCOME', amount: maximum }),
+      expect.objectContaining({ type: 'EXPENSE', amount: maximum }),
+    ]);
+  });
+
   it('records a custom subscription amount and schedules only its exact remainder', async () => {
     const fixture = await createFixture('subscription-record');
     const plan = await postPlan(fixture, expenseBody(fixture));
@@ -429,6 +943,11 @@ describe('monthly income, expense, and EMI plans', () => {
       remainingAmount: '124.50',
       recordedThisMonth: false,
     });
+    const afterCustom = await listPlans(fixture);
+    expect(afterCustom.body.data.summary).toMatchObject({
+      expectedExpense: '250.00',
+      remainingExpense: '124.50',
+    });
     expect(await walletBalance(fixture.wallet.id)).toBe('4874.50');
 
     const remainder = await recordPlan(fixture, planId, {
@@ -445,6 +964,11 @@ describe('monthly income, expense, and EMI plans', () => {
       remainingAmount: '0.00',
       recordedThisMonth: true,
     });
+    const afterRemainder = await listPlans(fixture);
+    expect(afterRemainder.body.data.summary).toMatchObject({
+      expectedExpense: '250.00',
+      remainingExpense: '0.00',
+    });
     expect(await walletBalance(fixture.wallet.id)).toBe('4750.00');
 
     const duplicate = await recordPlan(fixture, planId, {
@@ -455,6 +979,30 @@ describe('monthly income, expense, and EMI plans', () => {
     });
     expect(duplicate.status).toBe(400);
     expect(await walletBalance(fixture.wallet.id)).toBe('4750.00');
+  });
+
+  it('does not let one overpaid expense hide another expense that is still left to pay', async () => {
+    const fixture = await createFixture('remaining-expense-clamp');
+    const overpaid = await postPlan(
+      fixture,
+      expenseBody(fixture, { title: 'Overpaid subscription' }),
+    );
+    await postPlan(fixture, expenseBody(fixture, { title: 'Unpaid utility bill', kind: 'BILL' }));
+
+    const recorded = await recordPlan(fixture, overpaid.body.data.id, {
+      mode: 'CUSTOM',
+      amount: '300.00',
+      walletId: fixture.wallet.id,
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    expect(recorded.status).toBe(201);
+
+    const listed = await listPlans(fixture);
+    expect(listed.body.data.summary).toMatchObject({
+      expectedExpense: '500.00',
+      remainingExpense: '250.00',
+    });
   });
 
   it('keeps records after deleting a plan and safely treats later edits as standalone', async () => {
@@ -805,6 +1353,14 @@ describe('monthly income, expense, and EMI plans', () => {
       status: 'RECORDED',
       recordedAmount: '200.00',
     });
+    const previousPlans = await request(app)
+      .get('/api/monthly-plans')
+      .query({ month: previousMonth })
+      .set('Authorization', `Bearer ${fixture.token}`);
+    expect(previousPlans.body.data.summary).toMatchObject({
+      expectedExpense: '200.00',
+      remainingExpense: '0.00',
+    });
 
     const liability = await publicLiability(fixture, liabilityId);
     expect(liability.status).toBe(200);
@@ -822,6 +1378,10 @@ describe('monthly income, expense, and EMI plans', () => {
       recordedAmount: '0.00',
       remainingAmount: '200.00',
       recordedThisMonth: false,
+    });
+    expect(currentPlans.body.data.summary).toMatchObject({
+      expectedExpense: '200.00',
+      remainingExpense: '200.00',
     });
   });
 
@@ -1079,11 +1639,197 @@ describe('monthly income, expense, and EMI plans', () => {
     expect((await reverseRecord(fixture, planId, scheduled.body.data.transaction.id)).status).toBe(
       200,
     );
+    expect((await listPlans(fixture)).body.data.summary.remainingExpense).toBe('250.00');
     expect((await reverseRecord(fixture, planId, custom.body.data.transaction.id)).status).toBe(
       200,
     );
+    expect((await listPlans(fixture)).body.data.summary.remainingExpense).toBe('400.00');
     expect(await walletBalance(fixture.wallet.id)).toBe('5000.00');
     expect(await liabilityBalance(liabilityId)).toBe('1200.00');
+  });
+
+  it('projects future EMI payoff months without writing and caps the final installment', async () => {
+    const fixture = await createFixture('future-emi-projection');
+    const created = await postPlan(fixture, {
+      type: 'EXPENSE',
+      kind: 'EMI',
+      title: 'Projected final EMI',
+      amount: '400.00',
+      dueDay: 15,
+      startMonth: month,
+      defaultWalletId: fixture.wallet.id,
+      categoryId: fixture.expenseCategory.id,
+      liabilityMode: 'CREATE',
+      liabilityName: 'Projected loan',
+      liabilityKind: 'LOAN',
+      remainingInstallments: 3,
+      outstandingBalance: '1050.00',
+    });
+    expect(created.status).toBe(201);
+    const planId = created.body.data.id as string;
+    const liabilityId = created.body.data.liabilityId as string;
+
+    const partial = await recordPlan(fixture, planId, {
+      mode: 'CUSTOM',
+      amount: '150.00',
+      walletId: fixture.wallet.id,
+      scheduleMonth: month,
+      occurredAt: today,
+    });
+    expect(partial.status).toBe(201);
+    expect(partial.body.data.plan.monthState).toMatchObject({
+      recordedAmount: '150.00',
+      remainingAmount: '250.00',
+      isFinalInstallment: false,
+    });
+    expect(await liabilityBalance(liabilityId)).toBe('900.00');
+
+    const transactionRepository = AppDataSource.getRepository(Transaction);
+    const transactionCountBeforeForecast = await transactionRepository.count({
+      where: { userId: fixture.user.id },
+    });
+
+    const next = await listPlansForMonth(fixture, nextMonth);
+    const nextPlan = next.body.data.plans.find((plan: { id: string }) => plan.id === planId);
+    expect(nextPlan.monthState).toMatchObject({
+      month: nextMonth,
+      status: 'UPCOMING',
+      recordedAmount: '0.00',
+      remainingAmount: '400.00',
+      recordedThisMonth: false,
+      isFinalInstallment: false,
+    });
+    expect(next.body.data.summary).toMatchObject({
+      expectedExpense: '400.00',
+      remainingExpense: '400.00',
+      activeCount: 1,
+    });
+
+    const finalMonth = await listPlansForMonth(fixture, twoMonthsAhead);
+    const finalPlan = finalMonth.body.data.plans.find((plan: { id: string }) => plan.id === planId);
+    expect(finalPlan.monthState).toMatchObject({
+      month: twoMonthsAhead,
+      status: 'UPCOMING',
+      recordedAmount: '0.00',
+      remainingAmount: '250.00',
+      recordedThisMonth: false,
+      isFinalInstallment: true,
+    });
+    expect(finalMonth.body.data.summary).toMatchObject({
+      expectedExpense: '250.00',
+      remainingExpense: '250.00',
+      activeCount: 1,
+    });
+
+    const finalDetail = await request(app)
+      .get(`/api/monthly-plans/${planId}`)
+      .query({ month: twoMonthsAhead })
+      .set('Authorization', `Bearer ${fixture.token}`);
+    expect(finalDetail.status).toBe(200);
+    expect(finalDetail.body.data.monthState).toEqual(finalPlan.monthState);
+
+    const afterPayoff = await listPlansForMonth(fixture, threeMonthsAhead);
+    const completedPlan = afterPayoff.body.data.plans.find(
+      (plan: { id: string }) => plan.id === planId,
+    );
+    expect(completedPlan.monthState).toMatchObject({
+      month: threeMonthsAhead,
+      status: 'COMPLETED',
+      recordedAmount: '0.00',
+      remainingAmount: '0.00',
+      recordedThisMonth: false,
+      isFinalInstallment: false,
+    });
+    expect(afterPayoff.body.data.summary).toMatchObject({
+      expectedExpense: '0.00',
+      remainingExpense: '0.00',
+      activeCount: 0,
+    });
+
+    expect(await walletBalance(fixture.wallet.id)).toBe('4850.00');
+    expect(await liabilityBalance(liabilityId)).toBe('900.00');
+    expect(await transactionRepository.count({ where: { userId: fixture.user.id } })).toBe(
+      transactionCountBeforeForecast,
+    );
+  });
+
+  it('respects future EMI start, end, and paused boundaries while forecasting', async () => {
+    const fixture = await createFixture('future-emi-boundaries');
+    const common = {
+      type: 'EXPENSE',
+      kind: 'EMI',
+      amount: '400.00',
+      dueDay: 15,
+      defaultWalletId: fixture.wallet.id,
+      categoryId: fixture.expenseCategory.id,
+      liabilityMode: 'CREATE',
+      liabilityKind: 'LOAN',
+      remainingInstallments: 2,
+      outstandingBalance: '800.00',
+    };
+    const [futureStart, ended, paused] = await Promise.all([
+      postPlan(fixture, {
+        ...common,
+        title: 'Future-start EMI',
+        startMonth: nextMonth,
+        liabilityName: 'Future-start loan',
+      }),
+      postPlan(fixture, {
+        ...common,
+        title: 'One-month EMI range',
+        startMonth: month,
+        endMonth: month,
+        liabilityName: 'Ended-range loan',
+      }),
+      postPlan(fixture, {
+        ...common,
+        title: 'Paused EMI',
+        startMonth: month,
+        isActive: false,
+        liabilityName: 'Paused loan',
+      }),
+    ]);
+    expect([futureStart.status, ended.status, paused.status]).toEqual([201, 201, 201]);
+    const futureStartId = futureStart.body.data.id as string;
+    const endedId = ended.body.data.id as string;
+    const pausedId = paused.body.data.id as string;
+
+    const secondFutureMonth = await listPlansForMonth(fixture, twoMonthsAhead);
+    const byId = new Map<string, { monthState: Record<string, unknown> }>(
+      secondFutureMonth.body.data.plans.map(
+        (plan: { id: string; monthState: Record<string, unknown> }) => [plan.id, plan],
+      ),
+    );
+    expect(byId.get(futureStartId)?.monthState).toMatchObject({
+      status: 'UPCOMING',
+      remainingAmount: '400.00',
+      isFinalInstallment: true,
+    });
+    expect(byId.get(endedId)?.monthState).toMatchObject({
+      status: 'ENDED',
+      remainingAmount: '400.00',
+      isFinalInstallment: false,
+    });
+    expect(byId.get(pausedId)?.monthState).toMatchObject({
+      status: 'PAUSED',
+      remainingAmount: '400.00',
+      isFinalInstallment: false,
+    });
+
+    const monthAfterFuturePayoff = await listPlansForMonth(fixture, threeMonthsAhead);
+    const futureStartAfterPayoff = monthAfterFuturePayoff.body.data.plans.find(
+      (plan: { id: string }) => plan.id === futureStartId,
+    );
+    expect(futureStartAfterPayoff.monthState).toMatchObject({
+      status: 'COMPLETED',
+      remainingAmount: '0.00',
+      isFinalInstallment: false,
+    });
+    expect(monthAfterFuturePayoff.body.data.summary).toMatchObject({
+      expectedExpense: '0.00',
+      remainingExpense: '0.00',
+      activeCount: 0,
+    });
   });
 
   it('reconstructs historical EMI targets after a later payoff and caps the final installment', async () => {
@@ -1156,6 +1902,7 @@ describe('monthly income, expense, and EMI plans', () => {
     expect(historicalList.status).toBe(200);
     expect(historicalList.body.data.summary).toMatchObject({
       expectedExpense: '400.00',
+      remainingExpense: '0.00',
       activeCount: 1,
       recordedCount: 1,
     });
@@ -1164,6 +1911,7 @@ describe('monthly income, expense, and EMI plans', () => {
     expect(currentList.status).toBe(200);
     expect(currentList.body.data.summary).toMatchObject({
       expectedExpense: '200.00',
+      remainingExpense: '0.00',
       activeCount: 1,
       recordedCount: 1,
     });
@@ -1179,6 +1927,15 @@ describe('monthly income, expense, and EMI plans', () => {
       recordedAmount: '0.00',
       remainingAmount: '0.00',
       recordedThisMonth: false,
+    });
+    const futureList = await request(app)
+      .get('/api/monthly-plans')
+      .query({ month: nextMonth })
+      .set('Authorization', `Bearer ${fixture.token}`);
+    expect(futureList.body.data.summary).toMatchObject({
+      expectedExpense: '0.00',
+      remainingExpense: '0.00',
+      activeCount: 0,
     });
   });
 
@@ -1365,6 +2122,48 @@ describe('monthly income, expense, and EMI plans', () => {
     ).toBe(1);
   });
 
+  it('rejects recording an applicable EMI plan for a future schedule month without writes', async () => {
+    const fixture = await createFixture('future-record-guard');
+    const created = await postPlan(fixture, {
+      type: 'EXPENSE',
+      kind: 'EMI',
+      title: 'Future guarded EMI',
+      amount: '300.00',
+      dueDay: todayDay,
+      startMonth: month,
+      endMonth: nextMonth,
+      isActive: true,
+      defaultWalletId: fixture.wallet.id,
+      categoryId: fixture.expenseCategory.id,
+      liabilityMode: 'CREATE',
+      liabilityName: 'Future guarded loan',
+      liabilityKind: 'LOAN',
+      remainingInstallments: 4,
+    });
+    expect(created.status).toBe(201);
+    const planId = created.body.data.id as string;
+    const liabilityId = created.body.data.liabilityId as string;
+    const transactionRepository = AppDataSource.getRepository(Transaction);
+    const transactionCountBefore = await transactionRepository.count({
+      where: { userId: fixture.user.id },
+    });
+
+    const response = await recordPlan(fixture, planId, {
+      mode: 'SCHEDULED',
+      walletId: fixture.wallet.id,
+      scheduleMonth: nextMonth,
+      occurredAt: today,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toMatch(/future scheduleMonth cannot be recorded yet/i);
+    expect(await walletBalance(fixture.wallet.id)).toBe('5000.00');
+    expect(await liabilityBalance(liabilityId)).toBe('1200.00');
+    expect(await transactionRepository.count({ where: { userId: fixture.user.id } })).toBe(
+      transactionCountBefore,
+    );
+  });
+
   it("hides another owner's plans and treats their ids and resources as missing", async () => {
     const owner = await createFixture('scope-owner');
     const outsider = await createFixture('scope-outsider');
@@ -1402,6 +2201,151 @@ describe('monthly income, expense, and EMI plans', () => {
       expect.objectContaining({ id: planId, title: 'Monthly salary' }),
     ]);
     expect(await walletBalance(owner.wallet.id)).toBe('5000.00');
+  });
+
+  it('locks a default-wallet plan before deleting its wallet', async () => {
+    const fixture = await createFixture('wallet-delete-order', { openingBalance: '0.00' });
+    const created = await postPlan(fixture, expenseBody(fixture));
+    expect(created.status).toBe(201);
+    const planId = created.body.data.id as string;
+    const runner = AppDataSource.createQueryRunner();
+    await runner.connect();
+    let deletion: Promise<unknown | null> | undefined;
+
+    try {
+      await runner.startTransaction();
+      await runner.manager.findOneOrFail(MonthlyPlan, {
+        where: { id: planId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      deletion = walletService.remove(fixture.user.id, fixture.wallet.id).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waitUntilBlockedBy(runner);
+
+      // This is the decisive ordering probe: deletion must not own Wallet while it waits for Plan.
+      await runner.manager.findOneOrFail(Wallet, {
+        where: { id: fixture.wallet.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      await runner.commitTransaction();
+      expect(await deletion).toBeNull();
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+      if (deletion) await deletion;
+    }
+
+    expect(
+      await AppDataSource.getRepository(Wallet).findOneBy({ id: fixture.wallet.id }),
+    ).toBeNull();
+    expect(
+      (await AppDataSource.getRepository(MonthlyPlan).findOneByOrFail({ id: planId }))
+        .defaultWalletId,
+    ).toBeNull();
+  });
+
+  it('locks a referencing plan before deleting its custom category', async () => {
+    const fixture = await createFixture('category-delete-order', { openingBalance: '0.00' });
+    const created = await postPlan(fixture, expenseBody(fixture));
+    expect(created.status).toBe(201);
+    const planId = created.body.data.id as string;
+    const runner = AppDataSource.createQueryRunner();
+    await runner.connect();
+    let deletion: Promise<unknown | null> | undefined;
+
+    try {
+      await runner.startTransaction();
+      await runner.manager.findOneOrFail(MonthlyPlan, {
+        where: { id: planId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      deletion = categoryService.remove(fixture.user.id, fixture.expenseCategory.id).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waitUntilBlockedBy(runner);
+
+      // Recording owns Plan before it needs Category, so deletion must follow the same order.
+      await runner.manager.findOneOrFail(Category, {
+        where: { id: fixture.expenseCategory.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      await runner.commitTransaction();
+      expect(await deletion).toBeNull();
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+      if (deletion) await deletion;
+    }
+
+    expect(
+      await AppDataSource.getRepository(Category).findOneBy({ id: fixture.expenseCategory.id }),
+    ).toBeNull();
+    expect(
+      (await AppDataSource.getRepository(MonthlyPlan).findOneByOrFail({ id: planId })).categoryId,
+    ).toBeNull();
+  });
+
+  it('locks every referencing plan before an admin deletes a shared system category', async () => {
+    const fixture = await createFixture('system-category-delete-order', {
+      openingBalance: '0.00',
+    });
+    const categoryRepository = AppDataSource.getRepository(Category);
+    const systemCategory = await categoryRepository.save(
+      categoryRepository.create({
+        userId: null,
+        name: `Monthly plan system ${marker}`,
+        kind: CategoryKind.EXPENSE,
+      }),
+    );
+    const created = await postPlan(
+      fixture,
+      expenseBody(fixture, { categoryId: systemCategory.id }),
+    );
+    expect(created.status).toBe(201);
+    const planId = created.body.data.id as string;
+
+    await expect(
+      adminService.updateSystemCategory(systemCategory.id, { kind: CategoryKind.INCOME }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'The kind of an in-use system category cannot be changed.',
+    });
+
+    const runner = AppDataSource.createQueryRunner();
+    await runner.connect();
+    let deletion: Promise<unknown | null> | undefined;
+
+    try {
+      await runner.startTransaction();
+      await runner.manager.findOneOrFail(MonthlyPlan, {
+        where: { id: planId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      deletion = adminService.removeSystemCategory(systemCategory.id).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waitUntilBlockedBy(runner);
+
+      await runner.manager.findOneOrFail(Category, {
+        where: { id: systemCategory.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      await runner.commitTransaction();
+      expect(await deletion).toBeNull();
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
+      await runner.release();
+      if (deletion) await deletion;
+    }
+
+    expect(await categoryRepository.findOneBy({ id: systemCategory.id })).toBeNull();
+    expect(
+      (await AppDataSource.getRepository(MonthlyPlan).findOneByOrFail({ id: planId })).categoryId,
+    ).toBeNull();
   });
 
   it('serializes duplicate scheduled records so a month affects the wallet only once', async () => {

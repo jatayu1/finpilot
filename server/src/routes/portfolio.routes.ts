@@ -1,13 +1,17 @@
 import { Router } from 'express';
 import * as portfolioController from '../controllers/portfolio.controller';
 import { ResourceIdDto } from '../dto/common.dto';
+import { MonthlyPlanQueryDto } from '../dto/monthlyPlan.dto';
 import {
   CreateAssetDto,
   CreateLiabilityDto,
+  CreatePortfolioKindDto,
   LiabilityPaymentDto,
   LiabilityPaymentParamsDto,
+  PortfolioKindListQueryDto,
   UpdateAssetDto,
   UpdateLiabilityDto,
+  UpdatePortfolioKindDto,
 } from '../dto/portfolio.dto';
 import { UserRole } from '../entities/User';
 import { authenticate } from '../middlewares/auth';
@@ -19,6 +23,16 @@ router.use(authenticate, roleGuard(UserRole.MEMBER));
 
 router.get('/', portfolioController.snapshot);
 router.get('/summary', portfolioController.summary);
+
+router.get('/kinds', validate(PortfolioKindListQueryDto, 'query'), portfolioController.listKinds);
+router.post('/kinds', validate(CreatePortfolioKindDto), portfolioController.createKind);
+router.patch(
+  '/kinds/:id',
+  validate(ResourceIdDto, 'params'),
+  validate(UpdatePortfolioKindDto),
+  portfolioController.updateKind,
+);
+router.delete('/kinds/:id', validate(ResourceIdDto, 'params'), portfolioController.removeKind);
 
 router.get('/assets', portfolioController.listAssets);
 router.post('/assets', validate(CreateAssetDto), portfolioController.createAsset);
@@ -38,6 +52,12 @@ router.post(
   validate(ResourceIdDto, 'params'),
   validate(LiabilityPaymentDto),
   portfolioController.createLiabilityPayment,
+);
+router.get(
+  '/liabilities/:id/payments',
+  validate(ResourceIdDto, 'params'),
+  validate(MonthlyPlanQueryDto, 'query'),
+  portfolioController.listLiabilityPayments,
 );
 router.delete(
   '/liabilities/:id/payments/:transactionId',

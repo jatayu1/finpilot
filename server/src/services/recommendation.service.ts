@@ -9,7 +9,9 @@ import {
 } from '../dto/recommendation.dto';
 import { Engagement } from '../entities/Engagement';
 import { Recommendation, RecommendationStatus } from '../entities/Recommendation';
+import { NotificationKind } from '../entities/Notification';
 import { assertActiveEngagement } from './engagement.service';
+import { notify } from './notification.service';
 
 const recommendationRepo = () => AppDataSource.getRepository(Recommendation);
 
@@ -39,7 +41,16 @@ export async function createRecommendation(
       topic: dto.topic,
       status: RecommendationStatus.OPEN,
     });
-    return manager.save(Recommendation, recommendation);
+    await manager.save(Recommendation, recommendation);
+    await notify(
+      engagement.memberId,
+      NotificationKind.RECOMMENDATION,
+      'New advisor recommendation',
+      `Your advisor added "${recommendation.title}". Open your engagements to review it.`,
+      '/engagements',
+      { manager, dedupKey: `recommendation:${recommendation.id}:created` },
+    );
+    return recommendation;
   });
 }
 

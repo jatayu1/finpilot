@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { AlertTriangle, Info, Landmark, WalletCards } from 'lucide-react';
 import type {
   CreateLiabilityPaymentInput,
@@ -12,6 +12,8 @@ import { fromMinorUnits, remainingMonthlyPayment, toMinorUnits } from '../utils/
 import { FormError, FormField } from './FormFeedback';
 import { Modal } from './Modal';
 import { Money } from './Money';
+import { MoneyInput } from './MoneyInput';
+import { SearchableSelect } from './SearchableSelect';
 
 export interface LiabilityPaymentTarget {
   liability: Liability;
@@ -179,13 +181,10 @@ export function LiabilityPaymentModal({
               required
               error={form.formState.errors.amount?.message}
             >
-              <input
-                id="liability-payment-amount"
-                className="input"
-                inputMode="decimal"
-                placeholder="0.00"
-                autoFocus
-                {...form.register('amount', {
+              <Controller
+                control={form.control}
+                name="amount"
+                rules={{
                   required: 'Payment amount is required.',
                   pattern: {
                     value: positiveMoneyPattern,
@@ -201,7 +200,16 @@ export function LiabilityPaymentModal({
                     }
                     return true;
                   },
-                })}
+                }}
+                render={({ field }) => (
+                  <MoneyInput
+                    id="liability-payment-amount"
+                    className="input"
+                    placeholder="0.00"
+                    autoFocus
+                    {...field}
+                  />
+                )}
               />
             </FormField>
           )}
@@ -214,19 +222,33 @@ export function LiabilityPaymentModal({
               required
               error={form.formState.errors.walletId?.message}
             >
-              <select
-                id="liability-payment-wallet"
-                className="select"
-                disabled={walletsLoading || Boolean(walletsError) || !eligibleWallets.length}
-                {...form.register('walletId', { required: 'Choose an account.' })}
-              >
-                <option value="">Choose account</option>
-                {eligibleWallets.map((wallet) => (
-                  <option key={wallet.id} value={wallet.id}>
-                    {wallet.name} · {wallet.currency.trim().toUpperCase()} {wallet.balance}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                control={form.control}
+                name="walletId"
+                rules={{ required: 'Choose an account.' }}
+                render={({ field, fieldState }) => (
+                  <SearchableSelect
+                    id="liability-payment-wallet"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    options={[
+                      { value: '', label: 'Choose account' },
+                      ...eligibleWallets.map((wallet) => ({
+                        value: wallet.id,
+                        label: wallet.name,
+                        description: `${wallet.currency.trim().toUpperCase()} ${wallet.balance}`,
+                        keywords: [wallet.type, wallet.currency],
+                      })),
+                    ]}
+                    placeholder="Search eligible accounts"
+                    disabled={walletsLoading || Boolean(walletsError) || !eligibleWallets.length}
+                    loading={walletsLoading}
+                    required
+                    invalid={Boolean(fieldState.error)}
+                  />
+                )}
+              />
             </FormField>
             <FormField
               label="Payment date"

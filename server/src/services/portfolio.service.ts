@@ -11,14 +11,15 @@ import {
   UpdateAssetDto,
   UpdateLiabilityDto,
 } from '../dto/portfolio.dto';
-import { MonthlyPlanRecordMode } from '../dto/monthlyPlan.dto';
+import { isValidPlanMonth, MonthlyPlanRecordMode } from '../dto/monthlyPlan.dto';
 import { Asset, AssetKind } from '../entities/Asset';
 import { Liability, LiabilityKind } from '../entities/Liability';
 import { MonthlyPlan } from '../entities/MonthlyPlan';
+import { PortfolioKindScope } from '../entities/PortfolioKind';
 import { Transaction, TransactionType } from '../entities/Transaction';
 import { User } from '../entities/User';
 import { Wallet } from '../entities/Wallet';
-import { NotFoundError, ValidationError } from '../common/AppError';
+import { ConflictError, NotFoundError, ValidationError } from '../common/AppError';
 import {
   add,
   addAggregate,
@@ -29,7 +30,9 @@ import {
   toStored,
 } from '../utils/money';
 import { localStorageService } from './localStorage.service';
+import { notifyOverBudget } from './budget.service';
 import * as monthlyPlanService from './monthlyPlan.service';
+import * as portfolioKindService from './portfolioKind.service';
 import * as transactionService from './transaction.service';
 
 const assetRepo = () => AppDataSource.getRepository(Asset);
@@ -41,6 +44,8 @@ export interface PublicAsset {
   id: string;
   name: string;
   kind: AssetKind;
+  kindOptionId: string | null;
+  kindOption: portfolioKindService.PublicPortfolioKindSummary | null;
   value: string;
   asOf: string;
   note: string | null;
@@ -50,8 +55,11 @@ export interface PublicAsset {
 
 export interface PublicLiability {
   id: string;
+  creditFacilityId: string | null;
   name: string;
   kind: LiabilityKind;
+  kindOptionId: string | null;
+  kindOption: portfolioKindService.PublicPortfolioKindSummary | null;
   balance: string;
   monthlyPayment: string | null;
   monthlyPaymentDueDay: number | null;
@@ -164,6 +172,8 @@ function toPublicAsset(asset: Asset): PublicAsset {
     id: asset.id,
     name: asset.name,
     kind: asset.kind,
+    kindOptionId: asset.kindOptionId,
+    kindOption: asset.kindOption ? portfolioKindService.toPublicSummary(asset.kindOption) : null,
     value: asset.value,
     asOf: asset.asOf,
     note: asset.note,
@@ -187,6 +197,14 @@ function monthBounds(month: string): { start: string; next: string } {
     start: `${month}-01`,
     next: `${nextYear.toString().padStart(4, '0')}-${nextMonth.toString().padStart(2, '0')}-01`,
   };
+}
+
+function normalizePaymentMonth(value?: string): string {
+  const month = value?.trim() || portfolioToday().slice(0, 7);
+  if (!isValidPlanMonth(month)) {
+    throw new ValidationError('month must be a valid month in YYYY-MM format.');
+  }
+  return month;
 }
 
 async function paymentTotalsForMonth(
@@ -284,8 +302,13 @@ function toPublicLiability(
 ): PublicLiability {
   return {
     id: liability.id,
+    creditFacilityId: liability.creditFacilityId ?? null,
     name: liability.name,
     kind: liability.kind,
+    kindOptionId: liability.kindOptionId,
+    kindOption: liability.kindOption
+      ? portfolioKindService.toPublicSummary(liability.kindOption)
+      : null,
     balance: liability.balance,
     monthlyPayment: liability.monthlyPayment,
     monthlyPaymentDueDay,
@@ -296,6 +319,20 @@ function toPublicLiability(
     createdAt: liability.createdAt,
     updatedAt: liability.updatedAt,
   };
+}
+
+async function hydrateLiabilityKindOption(
+  manager: EntityManager,
+  ownerId: string,
+  liability: Liability,
+): Promise<void> {
+  liability.kindOption = await portfolioKindService.resolveOwnedKindOption(
+    manager,
+    ownerId,
+    PortfolioKindScope.LIABILITY,
+    liability.kind,
+    liability.kindOptionId,
+  );
 }
 
 async function monthlyPaymentDueDays(
@@ -317,14 +354,20 @@ async function monthlyPaymentDueDays(
 
 async function loadOwnedAsset(ownerId: string, id: string): Promise<Asset> {
   assertResourceId(id);
-  const asset = await assetRepo().findOne({ where: { id, userId: ownerId } });
+  const asset = await assetRepo().findOne({
+    where: { id, userId: ownerId },
+    relations: { kindOption: true },
+  });
   if (!asset) throw new NotFoundError('Asset not found.');
   return asset;
 }
 
 async function loadOwnedLiability(ownerId: string, id: string): Promise<Liability> {
   assertResourceId(id);
-  const liability = await liabilityRepo().findOne({ where: { id, userId: ownerId } });
+  const liability = await liabilityRepo().findOne({
+    where: { id, userId: ownerId },
+    relations: { kindOption: true },
+  });
   if (!liability) throw new NotFoundError('Liability not found.');
   return liability;
 }
@@ -332,6 +375,7 @@ async function loadOwnedLiability(ownerId: string, id: string): Promise<Liabilit
 export async function listAssetsForOwner(ownerId: string): Promise<PublicAsset[]> {
   const assets = await assetRepo().find({
     where: { userId: ownerId },
+    relations: { kindOption: true },
     order: { asOf: 'DESC', updatedAt: 'DESC' },
   });
   return assets.map(toPublicAsset);
@@ -343,16 +387,32 @@ export async function getAssetForOwner(ownerId: string, id: string): Promise<Pub
 
 export async function createAsset(ownerId: string, dto: CreateAssetDto): Promise<PublicAsset> {
   assertAssetKind(dto.kind);
-  const asset = assetRepo().create({
-    userId: ownerId,
-    name: normalizeName(dto.name, 'Asset'),
-    kind: dto.kind,
-    value: normalizeNonNegativeMoney(dto.value, 'value'),
-    asOf: normalizeAsOf(dto.asOf),
-    note: normalizeNote(dto.note),
+  const name = normalizeName(dto.name, 'Asset');
+  const value = normalizeNonNegativeMoney(dto.value, 'value');
+  const asOf = normalizeAsOf(dto.asOf);
+  const note = normalizeNote(dto.note);
+  const id = await AppDataSource.transaction(async (manager) => {
+    const kindOption = await portfolioKindService.resolveOwnedKindOption(
+      manager,
+      ownerId,
+      PortfolioKindScope.ASSET,
+      dto.kind,
+      dto.kindOptionId,
+    );
+    const asset = manager.create(Asset, {
+      userId: ownerId,
+      name,
+      kind: dto.kind,
+      kindOptionId: kindOption?.id ?? null,
+      kindOption,
+      value,
+      asOf,
+      note,
+    });
+    await manager.save(Asset, asset);
+    return asset.id;
   });
-  await assetRepo().save(asset);
-  return toPublicAsset(asset);
+  return getAssetForOwner(ownerId, id);
 }
 
 export async function updateAsset(
@@ -360,18 +420,42 @@ export async function updateAsset(
   id: string,
   dto: UpdateAssetDto,
 ): Promise<PublicAsset> {
-  const asset = await loadOwnedAsset(ownerId, id);
-  if (dto.name !== undefined) asset.name = normalizeName(dto.name, 'Asset');
-  if (dto.kind !== undefined) {
-    assertAssetKind(dto.kind);
-    asset.kind = dto.kind;
-  }
-  if (dto.value !== undefined) asset.value = normalizeNonNegativeMoney(dto.value, 'value');
-  if (dto.asOf !== undefined) asset.asOf = normalizeAsOf(dto.asOf);
-  if (Object.prototype.hasOwnProperty.call(dto, 'note')) asset.note = normalizeNote(dto.note);
+  assertResourceId(id);
+  await AppDataSource.transaction(async (manager) => {
+    const asset = await manager.findOne(Asset, {
+      where: { id, userId: ownerId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!asset) throw new NotFoundError('Asset not found.');
+    if (dto.name !== undefined) asset.name = normalizeName(dto.name, 'Asset');
+    if (dto.value !== undefined) asset.value = normalizeNonNegativeMoney(dto.value, 'value');
+    if (dto.asOf !== undefined) asset.asOf = normalizeAsOf(dto.asOf);
+    if (Object.prototype.hasOwnProperty.call(dto, 'note')) asset.note = normalizeNote(dto.note);
 
-  await assetRepo().save(asset);
-  return toPublicAsset(asset);
+    if (dto.kind !== undefined || Object.prototype.hasOwnProperty.call(dto, 'kindOptionId')) {
+      const nextKind = dto.kind ?? asset.kind;
+      assertAssetKind(nextKind);
+      const explicitlySetOption = Object.prototype.hasOwnProperty.call(dto, 'kindOptionId');
+      const nextKindOptionId = explicitlySetOption
+        ? (dto.kindOptionId ?? null)
+        : dto.kind !== undefined && nextKind !== AssetKind.OTHER
+          ? null
+          : asset.kindOptionId;
+      const kindOption = await portfolioKindService.resolveOwnedKindOption(
+        manager,
+        ownerId,
+        PortfolioKindScope.ASSET,
+        nextKind,
+        nextKindOptionId,
+      );
+      asset.kind = nextKind;
+      asset.kindOptionId = kindOption?.id ?? null;
+      asset.kindOption = kindOption;
+    }
+
+    await manager.save(Asset, asset);
+  });
+  return getAssetForOwner(ownerId, id);
 }
 
 export async function removeAsset(ownerId: string, id: string): Promise<void> {
@@ -382,6 +466,7 @@ export async function listLiabilitiesForOwner(ownerId: string): Promise<PublicLi
   await monthlyPlanService.ensureLegacyPlansForOwner(ownerId);
   const liabilities = await liabilityRepo().find({
     where: { userId: ownerId },
+    relations: { kindOption: true },
     order: { asOf: 'DESC', updatedAt: 'DESC' },
   });
   const totals = await paymentTotalsForMonth(
@@ -420,6 +505,33 @@ export async function getLiabilityForOwner(ownerId: string, id: string): Promise
   );
 }
 
+/** Return the exact current or historical rows represented by a liability's monthly aggregate. */
+export async function listLiabilityPaymentsForOwner(
+  ownerId: string,
+  id: string,
+  requestedMonth?: string,
+): Promise<transactionService.PublicRecordedTransaction[]> {
+  const month = normalizePaymentMonth(requestedMonth);
+  const liability = await loadOwnedLiability(ownerId, id);
+  const { start, next } = monthBounds(month);
+  const transactions = await AppDataSource.getRepository(Transaction)
+    .createQueryBuilder('transaction')
+    .innerJoinAndSelect('transaction.wallet', 'wallet')
+    .where('transaction.userId = :ownerId', { ownerId })
+    .andWhere('transaction.liabilityId = :liabilityId', { liabilityId: liability.id })
+    .andWhere('transaction.type = :type', { type: TransactionType.EXPENSE })
+    .andWhere(
+      '(transaction.scheduleMonth = :monthDate OR (transaction.scheduleMonth IS NULL AND ' +
+        'transaction.occurredAt >= :start AND transaction.occurredAt < :next))',
+      { monthDate: `${month}-01`, start, next },
+    )
+    .orderBy('transaction.createdAt', 'DESC')
+    .addOrderBy('transaction.id', 'DESC')
+    .getMany();
+
+  return transactions.map(transactionService.toPublicRecordedTransaction);
+}
+
 export async function createLiability(
   ownerId: string,
   dto: CreateLiabilityDto,
@@ -435,12 +547,21 @@ export async function createLiability(
       lock: { mode: 'pessimistic_write' },
     });
     if (!user) throw new NotFoundError('User not found.');
+    const kindOption = await portfolioKindService.resolveOwnedKindOption(
+      manager,
+      ownerId,
+      PortfolioKindScope.LIABILITY,
+      dto.kind,
+      dto.kindOptionId,
+    );
     const liability = await manager.save(
       Liability,
       manager.create(Liability, {
         userId: ownerId,
         name: normalizeName(dto.name, 'Liability'),
         kind: dto.kind,
+        kindOptionId: kindOption?.id ?? null,
+        kindOption,
         balance: normalizeNonNegativeMoney(dto.balance, 'balance'),
         monthlyPayment,
         asOf: normalizeAsOf(dto.asOf),
@@ -468,13 +589,12 @@ export async function updateLiability(
 ): Promise<PublicLiability> {
   assertResourceId(id);
   const patch: Partial<
-    Pick<Liability, 'name' | 'kind' | 'balance' | 'monthlyPayment' | 'asOf' | 'note'>
+    Pick<
+      Liability,
+      'name' | 'kind' | 'kindOptionId' | 'balance' | 'monthlyPayment' | 'asOf' | 'note'
+    >
   > = {};
   if (dto.name !== undefined) patch.name = normalizeName(dto.name, 'Liability');
-  if (dto.kind !== undefined) {
-    assertLiabilityKind(dto.kind);
-    patch.kind = dto.kind;
-  }
   if (dto.balance !== undefined) {
     patch.balance = normalizeNonNegativeMoney(dto.balance, 'balance');
   }
@@ -494,6 +614,37 @@ export async function updateLiability(
       lock: { mode: 'pessimistic_write' },
     });
     if (!liability) throw new NotFoundError('Liability not found.');
+    if (
+      liability.creditFacilityId &&
+      patch.balance !== undefined &&
+      patch.balance !== liability.balance
+    ) {
+      throw new ConflictError(
+        'This balance belongs to a credit facility. Record a payment or correct outstanding credit from the Credit page instead.',
+      );
+    }
+    if (dto.kind !== undefined || Object.prototype.hasOwnProperty.call(dto, 'kindOptionId')) {
+      const nextKind = dto.kind ?? liability.kind;
+      assertLiabilityKind(nextKind);
+      const explicitlySetOption = Object.prototype.hasOwnProperty.call(dto, 'kindOptionId');
+      const nextKindOptionId = explicitlySetOption
+        ? (dto.kindOptionId ?? null)
+        : dto.kind !== undefined && nextKind !== LiabilityKind.OTHER
+          ? null
+          : liability.kindOptionId;
+      const kindOption = await portfolioKindService.resolveOwnedKindOption(
+        manager,
+        ownerId,
+        PortfolioKindScope.LIABILITY,
+        nextKind,
+        nextKindOptionId,
+      );
+      patch.kind = nextKind;
+      patch.kindOptionId = kindOption?.id ?? null;
+      liability.kind = nextKind;
+      liability.kindOptionId = kindOption?.id ?? null;
+      liability.kindOption = kindOption;
+    }
     const nextMonthlyPayment = Object.prototype.hasOwnProperty.call(dto, 'monthlyPayment')
       ? (patch.monthlyPayment ?? null)
       : liability.monthlyPayment;
@@ -532,6 +683,11 @@ export async function removeLiability(ownerId: string, id: string): Promise<void
       lock: { mode: 'pessimistic_write' },
     });
     if (!liability) throw new NotFoundError('Liability not found.');
+    if (liability.creditFacilityId) {
+      throw new ConflictError(
+        'Unlink this liability from its credit facility on the Credit page before deleting it. Repayments do not require unlinking.',
+      );
+    }
     await monthlyPlanService.syncLiabilityMonthlyPlan(manager, ownerId, liability, null);
     await manager.remove(Liability, liability);
   });
@@ -678,6 +834,7 @@ export async function createLiabilityPayment(
       occurredAt,
     });
     await manager.save(Transaction, transaction);
+    await notifyOverBudget(ownerId, occurredAt, manager);
     transaction.wallet = wallet;
     transaction.toWallet = null;
     transaction.category = null;
@@ -690,6 +847,7 @@ export async function createLiabilityPayment(
       commandDate.slice(0, 7),
     );
     const dueDays = await monthlyPaymentDueDays(manager, [liability.id]);
+    await hydrateLiabilityKindOption(manager, ownerId, liability);
     return {
       liability: toPublicLiability(
         liability,
@@ -747,6 +905,7 @@ export async function reverseLiabilityPayment(
       commandDate.slice(0, 7),
     );
     const dueDays = await monthlyPaymentDueDays(manager, [liability.id]);
+    await hydrateLiabilityKindOption(manager, ownerId, liability);
     return {
       liability: toPublicLiability(
         liability,

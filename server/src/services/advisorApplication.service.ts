@@ -4,7 +4,9 @@ import { DecideApplicationDto, ListApplicationsQueryDto } from '../dto/advisorAp
 import { AdvisorApplication, AdvisorApplicationStatus } from '../entities/AdvisorApplication';
 import { AdvisorProfile } from '../entities/AdvisorProfile';
 import { User, UserRole } from '../entities/User';
+import { NotificationKind } from '../entities/Notification';
 import { createForUser } from './advisorProfile.service';
+import { notify } from './notification.service';
 
 const applicationRepo = () => AppDataSource.getRepository(AdvisorApplication);
 
@@ -125,6 +127,18 @@ export async function decide(
     application.status = dto.status;
     application.reviewedByAdminId = adminId;
     application.decidedAt = new Date();
-    return manager.save(AdvisorApplication, application);
+    await manager.save(AdvisorApplication, application);
+    const approved = application.status === AdvisorApplicationStatus.APPROVED;
+    await notify(
+      application.userId,
+      NotificationKind.APPLICATION,
+      approved ? 'Advisor application approved' : 'Advisor application not approved',
+      approved
+        ? 'Your advisor profile is ready. Add your details and services to get started.'
+        : 'Your advisor application was not approved. You can review your application and apply again.',
+      approved ? '/advisor/profile' : '/become-advisor',
+      { manager, dedupKey: `application:${application.id}:${application.status}` },
+    );
+    return application;
   });
 }

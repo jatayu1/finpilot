@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownLeft,
@@ -17,18 +17,21 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../components/AppShell';
+import { CategoryCombobox } from '../components/CategoryCombobox';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FilterBar, type TransactionFilterValues } from '../components/FilterBar';
 import { FormError, FormField } from '../components/FormFeedback';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
+import { MoneyInput } from '../components/MoneyInput';
 import { ReceiptImageEditor, ReceiptUpload } from '../components/ReceiptUpload';
+import { SearchableSelect } from '../components/SearchableSelect';
 import { StatusBadge } from '../components/StatusBadge';
 import { SummaryTiles } from '../components/SummaryTiles';
 import { useAuth } from '../context/AuthContext';
+import { useCategoryOptions } from '../hooks/useCategoryOptions';
 import { useResource } from '../hooks/useResource';
 import {
-  categoriesApi,
   getApiErrorMessage,
   monthlyPlansApi,
   portfolioApi,
@@ -37,12 +40,12 @@ import {
   walletsApi,
 } from '../services';
 import type {
-  Category,
   CreateTransactionInput,
   FinanceTransaction,
   TransactionQuery,
   TransactionSort,
   TransactionType,
+  UpdateCategoryInput,
 } from '../types';
 
 const transactionTypes: TransactionType[] = ['INCOME', 'EXPENSE', 'TRANSFER', 'ADJUSTMENT'];
@@ -109,13 +112,6 @@ function typeIcon(type: TransactionType) {
   return RotateCcw;
 }
 
-function categoryChoices(categories: Category[], type: TransactionType): Category[] {
-  if (type === 'INCOME' || type === 'EXPENSE') {
-    return categories.filter((category) => category.kind === type);
-  }
-  return [];
-}
-
 export default function TransactionsPage() {
   const { user } = useAuth();
   const currency = user?.baseCurrency ?? 'INR';
@@ -128,7 +124,7 @@ export default function TransactionsPage() {
 
   const transactions = useResource(() => transactionsApi.listTransactions(query), [queryKey]);
   const wallets = useResource(() => walletsApi.listWallets(), []);
-  const categories = useResource(() => categoriesApi.listCategories(), []);
+  const categoryOptions = useCategoryOptions();
   const summary = useResource(
     () => reportsApi.getSummary({ dateFrom: summaryDateFrom, dateTo: summaryDateTo }),
     [summaryDateFrom, summaryDateTo],
@@ -160,7 +156,6 @@ export default function TransactionsPage() {
 
   const selectedType = useWatch({ control: transactionForm.control, name: 'type' }) ?? 'EXPENSE';
   const sourceWalletId = useWatch({ control: transactionForm.control, name: 'walletId' }) ?? '';
-  const visibleCategories = categoryChoices(categories.data?.data ?? [], selectedType);
 
   function openCreate() {
     setEditing(null);
@@ -213,7 +208,7 @@ export default function TransactionsPage() {
   }
 
   function closeEditor() {
-    if (busy) return;
+    if (busy || categoryOptions.mutationBusy) return;
     finishEditor();
   }
 
@@ -246,8 +241,27 @@ export default function TransactionsPage() {
     setSearchParams(next);
   }
 
+  async function renameCategoryAndRefresh(id: string, input: UpdateCategoryInput) {
+    const renamed = await categoryOptions.renameCategory(id, input);
+    await transactions.reload();
+    return renamed;
+  }
+
+  async function deleteCategoryAndRefresh(id: string): Promise<void> {
+    await categoryOptions.deleteCategory(id);
+    if (query.categoryId === id) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('categoryId');
+      next.delete('page');
+      setSearchParams(next, { replace: true });
+    } else {
+      await transactions.reload();
+    }
+  }
+
   async function saveTransaction(values: TransactionForm) {
-    if (busy || persistedTransaction || receiptValidationError) return;
+    if (busy || categoryOptions.mutationBusy || persistedTransaction || receiptValidationError)
+      return;
 
     const isTransfer = values.type === 'TRANSFER';
     const usesCategory = values.type === 'INCOME' || values.type === 'EXPENSE';
@@ -376,7 +390,7 @@ export default function TransactionsPage() {
     }
   }
 
-  const formUnavailable = Boolean(wallets.error || categories.error);
+  const formUnavailable = Boolean(wallets.error || categoryOptions.error);
   const pageSize = transactions.data?.pageSize ?? query.pageSize ?? 20;
   const page = transactions.data?.page ?? query.page ?? 1;
   const total = transactions.data?.total ?? 0;
@@ -444,9 +458,11 @@ export default function TransactionsPage() {
 
       <FilterBar
         query={query}
-        categories={categories.data?.data ?? []}
+        categories={categoryOptions.categories}
         wallets={wallets.data?.data ?? []}
-        optionsLoading={categories.loading || wallets.loading}
+        optionsLoading={categoryOptions.loading || wallets.loading}
+        categoriesError={categoryOptions.error}
+        onCategoriesRetry={categoryOptions.reload}
         loading={transactions.loading}
         error={transactions.error}
         onRetry={transactions.reload}
@@ -629,8 +645,8 @@ export default function TransactionsPage() {
         title={editorTitle}
         description={editorDescription}
         size="lg"
-        closeOnBackdrop={!busy}
-        showCloseButton={!busy}
+        closeOnBackdrop={!busy && !categoryOptions.mutationBusy}
+        showCloseButton={!busy && !categoryOptions.mutationBusy}
       >
         <form
           onSubmit={transactionForm.handleSubmit(saveTransaction)}
@@ -672,13 +688,22 @@ export default function TransactionsPage() {
 
           <fieldset
             className="transaction-form-fields"
-            disabled={busy || Boolean(persistedTransaction)}
+            disabled={busy || categoryOptions.mutationBusy || Boolean(persistedTransaction)}
           >
             <div className="form-grid">
-              <FormField label="Type" required>
+              <FormField label="Type" htmlFor="transaction-type" required>
                 <select
+                  id="transaction-type"
                   className="select"
-                  {...transactionForm.register('type', { required: true })}
+                  {...transactionForm.register('type', {
+                    required: true,
+                    onChange: () => {
+                      transactionForm.setValue('categoryId', '', {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                      });
+                    },
+                  })}
                 >
                   {transactionTypes.map((option) => (
                     <option key={option} value={option}>
@@ -692,11 +717,10 @@ export default function TransactionsPage() {
                 required
                 error={transactionForm.formState.errors.amount?.message}
               >
-                <input
-                  className="input"
-                  inputMode="decimal"
-                  placeholder={selectedType === 'ADJUSTMENT' ? '-50.00 or 50.00' : '0.00'}
-                  {...transactionForm.register('amount', {
+                <Controller
+                  control={transactionForm.control}
+                  name="amount"
+                  rules={{
                     required: 'Amount is required.',
                     pattern: {
                       value: moneyPattern,
@@ -706,7 +730,14 @@ export default function TransactionsPage() {
                       selectedType === 'ADJUSTMENT' ||
                       Number(value) > 0 ||
                       'Amount must be greater than zero.',
-                  })}
+                  }}
+                  render={({ field }) => (
+                    <MoneyInput
+                      {...field}
+                      allowNegative={selectedType === 'ADJUSTMENT'}
+                      placeholder={selectedType === 'ADJUSTMENT' ? '-50.00 or 50.00' : '0.00'}
+                    />
+                  )}
                 />
               </FormField>
               <FormField
@@ -739,62 +770,107 @@ export default function TransactionsPage() {
               </FormField>
               <FormField
                 label={selectedType === 'TRANSFER' ? 'From account' : 'Account'}
+                htmlFor="transaction-wallet"
                 required
                 error={transactionForm.formState.errors.walletId?.message}
               >
-                <select
-                  className="select"
-                  {...transactionForm.register('walletId', { required: 'Choose an account.' })}
-                >
-                  <option value="">Choose account</option>
-                  {wallets.data?.data.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  control={transactionForm.control}
+                  name="walletId"
+                  rules={{ required: 'Choose an account.' }}
+                  render={({ field, fieldState }) => (
+                    <SearchableSelect
+                      id="transaction-wallet"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      options={[
+                        { value: '', label: 'Choose account' },
+                        ...(wallets.data?.data.map((wallet) => ({
+                          value: wallet.id,
+                          label: wallet.name,
+                          description: `${wallet.type.toLowerCase()} · ${wallet.currency} ${wallet.balance}`,
+                          keywords: [wallet.type, wallet.currency],
+                        })) ?? []),
+                      ]}
+                      placeholder="Search accounts"
+                      required
+                      invalid={Boolean(fieldState.error)}
+                    />
+                  )}
+                />
               </FormField>
               {selectedType === 'TRANSFER' && (
                 <FormField
                   label="To account"
+                  htmlFor="transaction-to-wallet"
                   required
                   error={transactionForm.formState.errors.toWalletId?.message}
                 >
-                  <select
-                    className="select"
-                    {...transactionForm.register('toWalletId', {
-                      validate: (value) => {
-                        if (!value) return 'Choose a destination account.';
+                  <Controller
+                    control={transactionForm.control}
+                    name="toWalletId"
+                    rules={{
+                      validate: (destinationId) => {
+                        if (!destinationId) return 'Choose a destination account.';
                         return (
-                          value !== sourceWalletId || 'Choose a different destination account.'
+                          destinationId !== sourceWalletId ||
+                          'Choose a different destination account.'
                         );
                       },
-                    })}
-                  >
-                    <option value="">Choose destination</option>
-                    {wallets.data?.data.map((option) => (
-                      <option
-                        key={option.id}
-                        value={option.id}
-                        disabled={option.id === sourceWalletId}
-                      >
-                        {option.name}
-                      </option>
-                    ))}
-                  </select>
+                    }}
+                    render={({ field, fieldState }) => (
+                      <SearchableSelect
+                        id="transaction-to-wallet"
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        options={[
+                          { value: '', label: 'Choose destination' },
+                          ...(wallets.data?.data.map((wallet) => ({
+                            value: wallet.id,
+                            label: wallet.name,
+                            description:
+                              wallet.id === sourceWalletId
+                                ? 'Already selected as the source account'
+                                : `${wallet.type.toLowerCase()} · ${wallet.currency} ${wallet.balance}`,
+                            keywords: [wallet.type, wallet.currency],
+                            disabled: wallet.id === sourceWalletId,
+                          })) ?? []),
+                        ]}
+                        placeholder="Search destination accounts"
+                        required
+                        invalid={Boolean(fieldState.error)}
+                      />
+                    )}
+                  />
                 </FormField>
               )}
               {(selectedType === 'INCOME' || selectedType === 'EXPENSE') && (
-                <FormField label="Category">
-                  <select className="select" {...transactionForm.register('categoryId')}>
-                    <option value="">Uncategorised</option>
-                    {visibleCategories.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                        {option.isSystem ? '' : ' · custom'}
-                      </option>
-                    ))}
-                  </select>
+                <FormField label="Category" htmlFor="transaction-category">
+                  <Controller
+                    control={transactionForm.control}
+                    name="categoryId"
+                    render={({ field }) => (
+                      <CategoryCombobox
+                        id="transaction-category"
+                        name={field.name}
+                        value={field.value}
+                        onChange={field.onChange}
+                        categories={categoryOptions.categories}
+                        kind={selectedType}
+                        emptyLabel="Uncategorised"
+                        placeholder="Search categories"
+                        loading={categoryOptions.loading}
+                        error={categoryOptions.error}
+                        onRetry={categoryOptions.reload}
+                        onCreate={categoryOptions.createCategory}
+                        onRename={renameCategoryAndRefresh}
+                        onDelete={deleteCategoryAndRefresh}
+                        allowManage
+                      />
+                    )}
+                  />
                 </FormField>
               )}
               <FormField
@@ -843,14 +919,19 @@ export default function TransactionsPage() {
                 <button
                   type="button"
                   className="button button-secondary"
-                  disabled={busy}
+                  disabled={busy || categoryOptions.mutationBusy}
                   onClick={closeEditor}
                 >
                   Cancel
                 </button>
                 <button
                   className="button button-primary"
-                  disabled={busy || formUnavailable || Boolean(receiptValidationError)}
+                  disabled={
+                    busy ||
+                    categoryOptions.mutationBusy ||
+                    formUnavailable ||
+                    Boolean(receiptValidationError)
+                  }
                 >
                   {submitLabel}
                 </button>

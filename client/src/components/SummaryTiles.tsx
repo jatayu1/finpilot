@@ -14,6 +14,7 @@ export interface SummaryTilesProps {
   dateFrom: string;
   dateTo: string;
   scopeLabel?: string;
+  includeNet?: boolean;
   isEmpty?: boolean;
   emptyTitle?: string;
   emptyMessage?: string;
@@ -31,6 +32,7 @@ export function SummaryTiles({
   dateFrom,
   dateTo,
   scopeLabel = 'in range',
+  includeNet = true,
   isEmpty = !data,
   emptyTitle = 'No summary available',
   emptyMessage = 'There is no transaction activity for this period yet.',
@@ -49,7 +51,7 @@ export function SummaryTiles({
       emptyMedia={emptyMedia}
       minHeight={130}
     >
-      <div className="grid grid-3">
+      <div className={`grid ${includeNet ? 'grid-3' : 'grid-2'}`}>
         <StatCard
           label={`Income ${scopeLabel}`}
           value={<Money amount={data?.income} currency={currency} />}
@@ -64,12 +66,14 @@ export function SummaryTiles({
           tone="negative"
           supportingText="Transfers and adjustments excluded"
         />
-        <StatCard
-          label={`Net ${scopeLabel}`}
-          value={<Money amount={data?.net} currency={currency} />}
-          icon={<CalendarDays size={20} />}
-          tone="brand"
-        />
+        {includeNet && (
+          <StatCard
+            label={`Net ${scopeLabel}`}
+            value={<Money amount={data?.net} currency={currency} />}
+            icon={<CalendarDays size={20} />}
+            tone="brand"
+          />
+        )}
       </div>
     </AsyncBoundary>
   );

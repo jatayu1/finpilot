@@ -2,11 +2,13 @@ import type { ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   BadgeIndianRupee,
+  Bell,
   BanknoteArrowDown,
   BriefcaseBusiness,
   CalendarClock,
   ChartNoAxesCombined,
   ChartPie,
+  ChevronRight,
   CircleUserRound,
   ClipboardCheck,
   Compass,
@@ -31,6 +33,7 @@ import {
 import { useState } from 'react';
 import { useAuth, type Role } from '../context/AuthContext';
 import { resolveMediaUrl } from '../services/mediaUrl';
+import { NotificationBell } from './NotificationBell';
 
 type NavItem = {
   to: string;
@@ -75,12 +78,12 @@ function AccountAvatarContent({
 const ownFinance: NavItem[] = [
   { to: '/member', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/accounts', label: 'Accounts', icon: WalletCards },
+  { to: '/credit', label: 'Credit', icon: CreditCard },
   { to: '/portfolio', label: 'Portfolio', icon: ChartPie },
   { to: '/transactions', label: 'Transactions', icon: ReceiptText },
   { to: '/monthly-plan', label: 'Monthly plan', icon: CalendarClock },
   { to: '/budgets', label: 'Budgets', icon: PiggyBank },
   { to: '/goals', label: 'Goals', icon: Target },
-  { to: '/categories', label: 'Categories', icon: Tags },
 ];
 
 const marketplace: NavItem[] = [
@@ -105,6 +108,12 @@ const adminArea: NavItem[] = [
   { to: '/admin/users', label: 'Users', icon: UserRoundCog, roles: ['ADMIN'] },
   { to: '/admin/categories', label: 'System categories', icon: Tags, roles: ['ADMIN'] },
   { to: '/admin/insights', label: 'Insights', icon: ChartNoAxesCombined, roles: ['ADMIN'] },
+];
+
+const accountArea: NavItem[] = [
+  { to: '/notifications', label: 'Notifications', icon: Bell, end: true },
+  { to: '/profile', label: 'Profile', icon: CircleUserRound, end: true },
+  { to: '/settings', label: 'Settings', icon: Settings, end: true },
 ];
 
 function NavSection({
@@ -180,9 +189,12 @@ export function AppShell({
           </span>
           Fin<span>Pilot</span>
         </NavLink>
-        <NavLink to="/settings" className="avatar avatar-small" aria-label="Profile settings">
-          <AccountAvatarContent src={user?.avatarUrl} fullName={user?.fullName} />
-        </NavLink>
+        <div className="cluster">
+          <NotificationBell mobile />
+          <NavLink to="/profile" className="avatar avatar-small" aria-label="Open profile">
+            <AccountAvatarContent src={user?.avatarUrl} fullName={user?.fullName} />
+          </NavLink>
+        </div>
       </header>
 
       {menuOpen && <button className="nav-scrim" onClick={close} aria-label="Close navigation" />}
@@ -208,10 +220,11 @@ export function AppShell({
           <NavSection title="Marketplace" items={marketplace} role={currentRole} close={close} />
           <NavSection title="Provider" items={advisorArea} role={currentRole} close={close} />
           <NavSection title="Platform" items={adminArea} role={currentRole} close={close} />
+          <NavSection title="Account" items={accountArea} role={currentRole} close={close} />
         </nav>
 
         <div className="sidebar-account">
-          <NavLink to="/settings" className="account-summary" onClick={close}>
+          <NavLink to="/profile" className="account-summary" onClick={close}>
             <span className="avatar">
               <AccountAvatarContent src={user?.avatarUrl} fullName={user?.fullName} />
             </span>
@@ -219,7 +232,7 @@ export function AppShell({
               <strong>{user?.fullName ?? 'FinPilot user'}</strong>
               <small>{currentRole.toLowerCase()}</small>
             </span>
-            <Settings size={17} />
+            <ChevronRight size={17} aria-hidden="true" />
           </NavLink>
           <button className="nav-link logout-link" onClick={logout}>
             <LogOut size={18} /> Log out
@@ -233,7 +246,10 @@ export function AppShell({
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h1>{title}</h1>
           </div>
-          {actions && <div className="page-actions">{actions}</div>}
+          <div className={`page-actions${actions ? '' : ' page-actions--notifications-only'}`}>
+            {actions}
+            <NotificationBell />
+          </div>
         </header>
         <main id="main-content" className="page-content">
           {children}

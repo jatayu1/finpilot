@@ -5,6 +5,8 @@ import { subtract, toStored } from '../utils/money';
 import { CreateReportDto, ReportListQueryDto, ResolveReportDto } from '../dto/report.dto';
 import { Report, ReportStatus } from '../entities/Report';
 import { User, UserStatus } from '../entities/User';
+import { NotificationKind } from '../entities/Notification';
+import { notify } from './notification.service';
 
 export interface FinanceSummary {
   dateFrom: string;
@@ -210,7 +212,10 @@ export async function resolveReport(
     if (dto.suspendUser) {
       const reportedUser = await manager.findOne(User, {
         where: { id: report.reportedUserId },
-        lock: { mode: 'pessimistic_write' },
+        // Only status changes, never the primary key. NO KEY UPDATE still serializes status
+        // writes while allowing notification FK KEY SHARE locks. Otherwise two opposing
+        // reports resolved together could each hold one user and wait for the other.
+        lock: { mode: 'for_no_key_update' },
       });
       if (!reportedUser) throw new NotFoundError('Reported user not found.');
       reportedUser.status = UserStatus.SUSPENDED;
@@ -218,6 +223,32 @@ export async function resolveReport(
     }
 
     await manager.save(Report, report);
+    if (report.status === ReportStatus.RESOLVED || report.status === ReportStatus.DISMISSED) {
+      // Notifications may be seen outside the moderation screen. Never copy the complaint,
+      // the reporter's identity, or the private administrator note into either recipient's alert.
+      const resolved = report.status === ReportStatus.RESOLVED;
+      const options = { manager, dedupKey: `report:${report.id}:${report.status}` };
+      await notify(
+        report.reporterId,
+        NotificationKind.REPORT,
+        resolved ? 'Your report was resolved' : 'Your report was dismissed',
+        resolved
+          ? 'An administrator has completed the review of a report you submitted.'
+          : 'An administrator has reviewed and dismissed a report you submitted.',
+        '/notifications',
+        options,
+      );
+      await notify(
+        report.reportedUserId,
+        NotificationKind.REPORT,
+        'Account report review completed',
+        resolved
+          ? 'An administrator has resolved a report concerning your account.'
+          : 'An administrator has dismissed a report concerning your account.',
+        '/notifications',
+        options,
+      );
+    }
   });
 
   return getModerationReport(id, true);

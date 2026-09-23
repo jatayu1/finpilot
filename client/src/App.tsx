@@ -11,9 +11,9 @@ const AdvisorDashboard = lazy(() => import('./pages/AdvisorDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AccountsPage = lazy(() => import('./pages/AccountsPage'));
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
+const CreditFacilitiesPage = lazy(() => import('./pages/CreditFacilitiesPage'));
 const MonthlyPlanPage = lazy(() => import('./pages/MonthlyPlanPage'));
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'));
-const CategoriesPage = lazy(() => import('./pages/CategoriesPage'));
 const BudgetsPage = lazy(() => import('./pages/BudgetsPage'));
 const GoalsPage = lazy(() => import('./pages/GoalsPage'));
 const BecomeAdvisorPage = lazy(() => import('./pages/BecomeAdvisorPage'));
@@ -23,6 +23,8 @@ const HireAdvisorPage = lazy(() => import('./pages/HireAdvisorPage'));
 const MyEngagementsPage = lazy(() => import('./pages/MyEngagementsPage'));
 const PaymentsPage = lazy(() => import('./pages/PaymentsPage'));
 const ProfileSettingsPage = lazy(() => import('./pages/ProfileSettingsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const ProfileEditorPage = lazy(() => import('./pages/advisor/ProfileEditorPage'));
 const ServicesManagerPage = lazy(() => import('./pages/advisor/ServicesManagerPage'));
 const AdvisorRequestsPage = lazy(() => import('./pages/advisor/AdvisorRequestsPage'));
@@ -109,6 +111,14 @@ export default function App() {
           }
         />
         <Route
+          path="/credit"
+          element={
+            <MemberArea>
+              <CreditFacilitiesPage />
+            </MemberArea>
+          }
+        />
+        <Route
           path="/portfolio"
           element={
             <MemberArea>
@@ -136,7 +146,7 @@ export default function App() {
           path="/categories"
           element={
             <MemberArea>
-              <CategoriesPage />
+              <Navigate to="/transactions" replace />
             </MemberArea>
           }
         />
@@ -205,10 +215,26 @@ export default function App() {
           }
         />
         <Route
-          path="/settings"
+          path="/profile"
           element={
             <MemberArea>
               <ProfileSettingsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <MemberArea>
+              <NotificationsPage />
+            </MemberArea>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <MemberArea>
+              <SettingsPage />
             </MemberArea>
           }
         />

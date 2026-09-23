@@ -5,14 +5,42 @@ import type {
   CreateAssetInput,
   CreateLiabilityInput,
   CreateLiabilityPaymentInput,
+  FinancialRecordSummary,
   Liability,
   LiabilityPaymentReversalResult,
   LiabilityPaymentResult,
   NetWorthSummary,
   PortfolioSnapshot,
+  PortfolioKindOption,
+  PortfolioKindScope,
+  CreatePortfolioKindOptionInput,
+  UpdatePortfolioKindOptionInput,
   UpdateAssetInput,
   UpdateLiabilityInput,
 } from '../types';
+
+export function listPortfolioKinds(
+  scope: PortfolioKindScope,
+): Promise<CollectionResult<PortfolioKindOption>> {
+  return requestCollection({ method: 'GET', url: '/portfolio/kinds', params: { scope } });
+}
+
+export function createPortfolioKind(
+  input: CreatePortfolioKindOptionInput,
+): Promise<PortfolioKindOption> {
+  return requestData({ method: 'POST', url: '/portfolio/kinds', data: input });
+}
+
+export function updatePortfolioKind(
+  id: string,
+  input: UpdatePortfolioKindOptionInput,
+): Promise<PortfolioKindOption> {
+  return requestData({ method: 'PATCH', url: `/portfolio/kinds/${id}`, data: input });
+}
+
+export function deletePortfolioKind(id: string): Promise<void> {
+  return requestVoid({ method: 'DELETE', url: `/portfolio/kinds/${id}` });
+}
 
 export function getPortfolio(): Promise<PortfolioSnapshot> {
   return requestData({ method: 'GET', url: '/portfolio' });
@@ -70,6 +98,17 @@ export function recordLiabilityPayment(
     method: 'POST',
     url: `/portfolio/liabilities/${id}/payments`,
     data: input,
+  });
+}
+
+export function listLiabilityPayments(
+  liabilityId: string,
+  month: string,
+): Promise<FinancialRecordSummary[]> {
+  return requestData({
+    method: 'GET',
+    url: `/portfolio/liabilities/${liabilityId}/payments`,
+    params: { month },
   });
 }
 

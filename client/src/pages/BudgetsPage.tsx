@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { Pencil, PiggyBank, Plus, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AppShell, PageIntro } from '../components/AppShell';
 import { AsyncBoundary } from '../components/AsyncBoundary';
+import { CategoryCombobox } from '../components/CategoryCombobox';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FormError, FormField } from '../components/FormFeedback';
 import { Modal } from '../components/Modal';
 import { Money } from '../components/Money';
+import { MoneyInput } from '../components/MoneyInput';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
-import { budgetsApi, categoriesApi, getApiErrorMessage } from '../services';
-import type { Budget } from '../types';
+import { useCategoryOptions } from '../hooks/useCategoryOptions';
+import { budgetsApi, getApiErrorMessage } from '../services';
+import type { Budget, UpdateCategoryInput } from '../types';
 import { useResource } from '../hooks/useResource';
 
 interface BudgetForm {
@@ -26,13 +29,14 @@ export default function BudgetsPage() {
   const { user } = useAuth();
   const currency = user?.baseCurrency ?? 'INR';
   const budgets = useResource(() => budgetsApi.listBudgets(), []);
-  const categories = useResource(() => categoriesApi.listCategories(), []);
+  const categoryOptions = useCategoryOptions();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
   const [deleting, setDeleting] = useState<Budget | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const {
+    control,
     register,
     handleSubmit,
     reset,
@@ -51,6 +55,7 @@ export default function BudgetsPage() {
     );
   }, [editing, reset]);
   async function submit(values: BudgetForm) {
+    if (busy || categoryOptions.mutationBusy) return;
     setBusy(true);
     setFormError(null);
     try {
@@ -85,10 +90,27 @@ export default function BudgetsPage() {
       setBusy(false);
     }
   }
+
+  async function renameCategoryAndRefresh(id: string, input: UpdateCategoryInput) {
+    const renamed = await categoryOptions.renameCategory(id, input);
+    await budgets.reload();
+    return renamed;
+  }
+
+  async function deleteCategoryAndRefresh(id: string): Promise<void> {
+    await categoryOptions.deleteCategory(id);
+    await budgets.reload();
+  }
+
   function openCreate() {
     setEditing(null);
     setFormError(null);
     setOpen(true);
+  }
+
+  function closeEditor() {
+    if (busy || categoryOptions.mutationBusy) return;
+    setOpen(false);
   }
 
   return (
@@ -118,7 +140,7 @@ export default function BudgetsPage() {
           </button>
         }
       >
-        <div className="grid grid-3">
+        <div className="record-grid">
           {budgets.data?.data.map((budget) => {
             const percent =
               Number(budget.amountLimit) > 0
@@ -196,8 +218,10 @@ export default function BudgetsPage() {
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeEditor}
         title={editing ? 'Edit budget limit' : 'Create monthly budget'}
+        closeOnBackdrop={!busy && !categoryOptions.mutationBusy}
+        showCloseButton={!busy && !categoryOptions.mutationBusy}
       >
         <form onSubmit={handleSubmit(submit)} className="stack">
           <FormError>{formError}</FormError>
@@ -211,43 +235,61 @@ export default function BudgetsPage() {
                 />
               </FormField>
               <FormField label="Scope">
-                <select className="select" {...register('categoryId')}>
-                  <option value="">Overall spending</option>
-                  {categories.data?.data
-                    .filter((item) => item.kind === 'EXPENSE')
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                        {item.isSystem ? ' (system)' : ''}
-                      </option>
-                    ))}
-                </select>
+                <Controller
+                  name="categoryId"
+                  control={control}
+                  render={({ field }) => (
+                    <CategoryCombobox
+                      id="budget-category"
+                      name={field.name}
+                      value={field.value}
+                      onChange={field.onChange}
+                      categories={categoryOptions.categories}
+                      kind="EXPENSE"
+                      emptyLabel="Overall spending"
+                      placeholder="Search expense categories"
+                      ariaLabel="Budget scope"
+                      loading={categoryOptions.loading}
+                      error={categoryOptions.error}
+                      onRetry={categoryOptions.reload}
+                      onCreate={categoryOptions.createCategory}
+                      onRename={renameCategoryAndRefresh}
+                      onDelete={deleteCategoryAndRefresh}
+                      allowManage
+                    />
+                  )}
+                />
               </FormField>
             </div>
           )}
           <FormField label="Monthly limit" required error={errors.amountLimit?.message}>
-            <input
-              className="input"
-              inputMode="decimal"
-              {...register('amountLimit', {
+            <Controller
+              control={control}
+              name="amountLimit"
+              rules={{
                 required: 'Limit is required.',
                 pattern: {
                   value: /^\d+(?:\.\d{1,2})?$/,
                   message: 'Use a positive number with at most two decimals.',
                 },
                 validate: (value) => Number(value) > 0 || 'Limit must be greater than zero.',
-              })}
+              }}
+              render={({ field }) => <MoneyInput {...field} />}
             />
           </FormField>
           <div className="form-actions">
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => setOpen(false)}
+              disabled={busy || categoryOptions.mutationBusy}
+              onClick={closeEditor}
             >
               Cancel
             </button>
-            <button className="button button-primary" disabled={busy}>
+            <button
+              className="button button-primary"
+              disabled={busy || categoryOptions.mutationBusy}
+            >
               {busy ? 'Saving…' : 'Save budget'}
             </button>
           </div>

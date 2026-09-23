@@ -18,6 +18,7 @@ import {
 import { IsMoney } from '../common/isMoney';
 import { AssetKind } from '../entities/Asset';
 import { LiabilityKind } from '../entities/Liability';
+import { PortfolioKindScope } from '../entities/PortfolioKind';
 import { isPositive, toStored } from '../utils/money';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -95,6 +96,31 @@ class PortfolioAsOfDateConstraint implements ValidatorConstraintInterface {
   }
 }
 
+export class PortfolioKindListQueryDto {
+  @IsOptional()
+  @IsEnum(PortfolioKindScope, { message: 'scope must be ASSET or LIABILITY.' })
+  scope?: PortfolioKindScope;
+}
+
+export class CreatePortfolioKindDto {
+  @IsEnum(PortfolioKindScope, { message: 'scope must be ASSET or LIABILITY.' })
+  scope!: PortfolioKindScope;
+
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Portfolio kind name is required.' })
+  @MaxLength(60, { message: 'Portfolio kind name is too long (max 60 characters).' })
+  name!: string;
+}
+
+export class UpdatePortfolioKindDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Portfolio kind name is required.' })
+  @MaxLength(60, { message: 'Portfolio kind name is too long (max 60 characters).' })
+  name!: string;
+}
+
 export class CreateAssetDto {
   @Transform(trim)
   @IsString()
@@ -106,6 +132,10 @@ export class CreateAssetDto {
     message: 'kind must be PROPERTY, VEHICLE, INVESTMENT or OTHER.',
   })
   kind!: AssetKind;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'kindOptionId must be a valid portfolio kind id.' })
+  kindOptionId?: string | null;
 
   @Transform(moneyString)
   @IsMoney({ message: 'value must be a number with at most 2 decimal places.' })
@@ -137,6 +167,10 @@ export class UpdateAssetDto {
   })
   kind?: AssetKind;
 
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'kindOptionId must be a valid portfolio kind id.' })
+  kindOptionId?: string | null;
+
   @ValidateIf((_object, value) => value !== undefined)
   @Transform(moneyString)
   @IsMoney({ message: 'value must be a number with at most 2 decimal places.' })
@@ -165,6 +199,10 @@ export class CreateLiabilityDto {
 
   @IsEnum(LiabilityKind, { message: 'kind must be LOAN, CREDIT_CARD or OTHER.' })
   kind!: LiabilityKind;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'kindOptionId must be a valid portfolio kind id.' })
+  kindOptionId?: string | null;
 
   @Transform(moneyString)
   @IsMoney({ message: 'balance must be a number with at most 2 decimal places.' })
@@ -206,6 +244,10 @@ export class UpdateLiabilityDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(LiabilityKind, { message: 'kind must be LOAN, CREDIT_CARD or OTHER.' })
   kind?: LiabilityKind;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'kindOptionId must be a valid portfolio kind id.' })
+  kindOptionId?: string | null;
 
   @ValidateIf((_object, value) => value !== undefined)
   @Transform(moneyString)

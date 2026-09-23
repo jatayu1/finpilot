@@ -10,6 +10,9 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"vite.config.ts\" \"eslint.config.js\" \"package.json\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\" \"vite.config.ts\" \"eslint.config.js\" \"package.json\"",
     "test:money": "node scripts/verify-money-format.mjs",
+    "test:notifications": "node scripts/verify-notifications.mjs",
+    "test:credit": "node scripts/verify-credit.mjs",
+    "test:record-grid": "node scripts/verify-record-grid.mjs",
     "test:e2e": "node scripts/role-walkthrough.mjs",
     "preview": "vite preview"
   },

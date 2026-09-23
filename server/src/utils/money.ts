@@ -101,6 +101,14 @@ export function subtractAggregate(a: string, b: string): string {
   return formatPaise(parsePaise(a) - parsePaise(b));
 }
 
+/** Multiply a derived money total without applying one numeric(14,2) column's size limit. */
+export function multiplyAggregateByInteger(a: string, count: number): string {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new ValidationError('Money multiplier must be a non-negative safe integer.');
+  }
+  return formatPaise(parsePaise(a) * BigInt(count));
+}
+
 export function negate(a: string): string {
   return fromPaise(-toPaise(a));
 }

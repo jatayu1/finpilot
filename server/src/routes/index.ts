@@ -18,6 +18,8 @@ import userRoutes from './user.routes';
 import adminRoutes from './admin.routes';
 import portfolioRoutes from './portfolio.routes';
 import monthlyPlanRoutes from './monthlyPlan.routes';
+import notificationRoutes from './notification.routes';
+import creditFacilityRoutes from './creditFacility.routes';
 
 // The single place that lists every API router.
 // app.ts mounts this once at '/api', so each router below lives under /api/<prefix>.
@@ -44,5 +46,7 @@ router.use('/users', userRoutes);
 router.use('/admin', adminRoutes);
 router.use('/portfolio', portfolioRoutes);
 router.use('/monthly-plans', monthlyPlanRoutes);
+router.use('/notifications', notificationRoutes);
+router.use('/credit-facilities', creditFacilityRoutes);
 
 export default router;

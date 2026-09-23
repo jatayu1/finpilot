@@ -1,7 +1,22 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { plainToInstance, ClassConstructor } from 'class-transformer';
-import { validate as runClassValidator } from 'class-validator';
+import {
+  validate as runClassValidator,
+  ValidationError as FieldValidationError,
+} from 'class-validator';
 import { ValidationError } from '../common/AppError';
+
+function validationMessages(errors: FieldValidationError[], parentPath = ''): string[] {
+  return errors.flatMap((error) => {
+    const path = [parentPath, error.property].filter(Boolean).join('.');
+    // Keep existing top-level wording stable. Nested DTOs need their full path so users can
+    // distinguish openingUsage.amount (or items.0.amount) from another amount in the form.
+    const messages = Object.values(error.constraints ?? {}).map((message) =>
+      parentPath ? `${path}: ${message}` : message,
+    );
+    return [...messages, ...validationMessages(error.children ?? [], path)];
+  });
+}
 
 // Generic request validator. Usage on a route: validate(RegisterDto)  /  validate(SomeQueryDto, 'query').
 //
@@ -22,9 +37,9 @@ export function validate<T extends object>(
       const errors = await runClassValidator(instance, { whitelist: true });
 
       if (errors.length > 0) {
-        // Each class-validator error has a `constraints` map of { rule: message }.
-        const messages = errors.flatMap((e) => Object.values(e.constraints ?? {}));
-        throw new ValidationError(messages.join(' '));
+        // Nested DTO parents may have no constraints themselves; their children contain them.
+        const messages = validationMessages(errors);
+        throw new ValidationError(messages.join(' ') || 'Validation failed.');
       }
 
       // Pass the cleaned/normalized data downstream. In Express 5 `req.query` is a getter that
